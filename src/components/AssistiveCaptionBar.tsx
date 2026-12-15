@@ -1,0 +1,305 @@
+import type { ReactNode } from 'react';
+import {
+  SUPPORTED_LANGUAGES,
+  type CaptionDisplayMode,
+  type CaptionSegment,
+  type CaptionStyleSettings,
+  type CaptionTheme,
+  type LanguageCode,
+} from '../types';
+import { KubaiIcon } from './KubaiIcon';
+
+interface AssistiveCaptionBarProps {
+  activeSegment: CaptionSegment | null;
+  interimText: string | null;
+  styleSettings: CaptionStyleSettings;
+  targetLang: LanguageCode;
+  isTranslating: boolean;
+  isLiveAsrActive: boolean;
+  engineBadge: string;
+  onChangeTargetLang: (lang: LanguageCode) => void;
+  onChangeDisplayMode: (mode: CaptionDisplayMode) => void;
+  onAdjustFontSize: (delta: number) => void;
+  onOpenTranscript: () => void;
+  compact?: boolean;
+}
+
+const THEME_STYLES: Record<
+  CaptionTheme,
+  { bg: string; primaryText: string; secondaryText: string; border: string; markBg: string; markText: string }
+> = {
+  'classic-dark': {
+    bg: 'rgba(8, 12, 18, VAR_OPACITY)',
+    primaryText: '#FFFFFF',
+    secondaryText: '#CBD5E1',
+    border: '#334155',
+    markBg: '#F5B82E',
+    markText: '#0E131B',
+  },
+  'high-contrast-yellow': {
+    bg: 'rgba(6, 9, 14, VAR_OPACITY)',
+    primaryText: '#FDE047',
+    secondaryText: '#F1F5F9',
+    border: '#F5B82E',
+    markBg: '#38BDF8',
+    markText: '#08101A',
+  },
+  'deep-navy': {
+    bg: 'rgba(13, 27, 48, VAR_OPACITY)',
+    primaryText: '#F8FAFC',
+    secondaryText: '#BAE6FD',
+    border: '#38BDF8',
+    markBg: '#F5B82E',
+    markText: '#0E131B',
+  },
+  'soft-light': {
+    bg: 'rgba(248, 250, 252, VAR_OPACITY)',
+    primaryText: '#0F172A',
+    secondaryText: '#334155',
+    border: '#94A3B8',
+    markBg: '#FDE047',
+    markText: '#0F172A',
+  },
+};
+
+function renderHighlightedText(
+  text: string,
+  highlights: string[] | undefined,
+  enabled: boolean,
+  markBg: string,
+  markText: string
+): ReactNode {
+  if (!enabled || !highlights || highlights.length === 0) {
+    return text;
+  }
+
+  const rawList = highlights
+    .map((h) => h.trim())
+    .filter((h) => h.length > 0)
+    .slice(0, 40);
+  if (rawList.length === 0) return text;
+
+  const lowerSet = new Set(rawList.map((h) => h.toLowerCase()));
+  const escaped = rawList.map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const regex = new RegExp(`(${escaped.join('|')})`, 'gi');
+  const parts = text.split(regex);
+  return parts.map((part, idx) => {
+    if (!lowerSet.has(part.toLowerCase())) return <span key={idx}>{part}</span>;
+    return (
+      <mark
+        key={idx}
+        style={{ backgroundColor: markBg, color: markText }}
+        className="rounded px-1.5 py-0.5 font-bold"
+      >
+        {part}
+      </mark>
+    );
+  });
+}
+
+export function AssistiveCaptionBar({
+  activeSegment,
+  interimText,
+  styleSettings,
+  targetLang,
+  isTranslating,
+  isLiveAsrActive,
+  engineBadge,
+  onChangeTargetLang,
+  onChangeDisplayMode,
+  onAdjustFontSize,
+  onOpenTranscript,
+  compact = false,
+}: AssistiveCaptionBarProps) {
+  if (!styleSettings.enabled) return null;
+
+  const palette = THEME_STYLES[styleSettings.theme] || THEME_STYLES['high-contrast-yellow'];
+  const backgroundColor = palette.bg.replace(
+    'VAR_OPACITY',
+    String(Math.min(Math.max(styleSettings.bgOpacity, 0.45), 1))
+  );
+
+  const translatedLine =
+    activeSegment?.translatedText || activeSegment?.cleanedText || interimText || '';
+  const originalLine = activeSegment?.cleanedText || activeSegment?.originalText || '';
+  const showOriginalLine =
+    styleSettings.displayMode === 'bilingual' &&
+    originalLine &&
+    originalLine !== translatedLine;
+
+  const mainText =
+    styleSettings.displayMode === 'original-only'
+      ? originalLine || interimText || ''
+      : translatedLine;
+
+  const isBilingual = styleSettings.displayMode === 'bilingual';
+
+  const handleToggleBilingual = () => {
+    onChangeDisplayMode(isBilingual ? 'translated-only' : 'bilingual');
+  };
+
+  const isLightCaption = styleSettings.theme === 'soft-light';
+  const ctrlSurfaceClass = isLightCaption
+    ? 'border-slate-400 bg-slate-200/80 text-slate-900 hover:bg-slate-300/80'
+    : 'border-white/20 bg-black/45 text-white hover:bg-black/65';
+  const dividerBorderClass = isLightCaption ? 'border-slate-300' : 'border-white/15';
+
+  return (
+    <section
+      aria-label="輔助字幕顯示區"
+      aria-live="polite"
+      style={{
+        backgroundColor,
+        borderColor: palette.border,
+      }}
+      className={`flex w-full flex-col rounded-xl border-2 shadow-lg ${
+        compact ? 'gap-1.5 px-3 py-2' : 'gap-2 px-3.5 py-3 md:px-5 md:py-3.5'
+      }`}
+    >
+      {/* Caption quick-control header */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-1.5 border-b pb-1.5 ${dividerBorderClass}`}
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          {!compact && (
+            <span
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-base font-medium ${
+                isLightCaption ? 'bg-slate-200/90' : 'bg-white/10'
+              }`}
+              style={{ color: palette.secondaryText }}
+            >
+              <KubaiIcon
+                name={isLiveAsrActive ? 'audio-waveform' : 'sparkles'}
+                size={18}
+                className="text-[var(--accent-live)]"
+              />
+              {isLiveAsrActive
+                ? '即時收音翻譯中'
+                : isTranslating
+                ? '精準翻譯處理中…'
+                : engineBadge || '輔助字幕'}
+            </span>
+          )}
+
+          <select
+            aria-label="切換字幕目標語言"
+            value={targetLang}
+            onChange={(e) => onChangeTargetLang(e.target.value as LanguageCode)}
+            className={`min-h-10 max-w-[175px] truncate rounded-lg border px-2.5 py-1 text-base font-medium ${ctrlSurfaceClass}`}
+          >
+            {SUPPORTED_LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {/* Bilingual Translation Toggle Switch (Default OFF = Single Traditional Chinese Translation) */}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isBilingual}
+            aria-label="雙語對照翻譯開關"
+            onClick={handleToggleBilingual}
+            className={`inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg border px-2.5 py-1 text-base font-medium transition-colors ${
+              isBilingual
+                ? isLightCaption
+                  ? 'border-sky-700 bg-sky-100 text-slate-900'
+                  : 'border-[var(--accent-live)] bg-[var(--accent-live)]/20 text-white'
+                : ctrlSurfaceClass
+            }`}
+          >
+            <span>雙語</span>
+            <span
+              aria-hidden="true"
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                isBilingual ? 'bg-[var(--accent-live)]' : 'bg-slate-500'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                  isBilingual ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-label="縮小字幕字體"
+            onClick={() => onAdjustFontSize(-2)}
+            className={`inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border ${ctrlSurfaceClass}`}
+          >
+            <KubaiIcon name="minus" size={18} />
+          </button>
+          <button
+            type="button"
+            aria-label="放大字幕字體"
+            onClick={() => onAdjustFontSize(2)}
+            className={`inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border ${ctrlSurfaceClass}`}
+          >
+            <KubaiIcon name="plus" size={18} />
+          </button>
+          {!compact && (
+            <button
+              type="button"
+              onClick={onOpenTranscript}
+              className={`inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1 text-base font-medium ${ctrlSurfaceClass}`}
+            >
+              <KubaiIcon name="panel-right-open" size={18} />
+              逐字稿
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main high-contrast subtitle body */}
+      <div
+        className={`overflow-y-auto text-center ${
+          compact ? 'max-h-[126px] min-h-[3em]' : 'min-h-[3.2em]'
+        }`}
+      >
+        {mainText ? (
+          <>
+            <p
+              style={{
+                color: palette.primaryText,
+                fontSize: `${Math.max(18, styleSettings.fontSizePx)}px`,
+                lineHeight: styleSettings.lineHeight,
+              }}
+              className="m-0 font-bold tracking-normal"
+            >
+              {renderHighlightedText(
+                mainText,
+                activeSegment?.highlights,
+                styleSettings.highlightKeywords,
+                palette.markBg,
+                palette.markText
+              )}
+            </p>
+            {showOriginalLine && (
+              <p
+                style={{
+                  color: palette.secondaryText,
+                  fontSize: `${Math.max(16, Math.round(styleSettings.fontSizePx * 0.78))}px`,
+                  lineHeight: 1.4,
+                }}
+                className="mt-1.5 font-normal opacity-95"
+              >
+                {originalLine}
+              </p>
+            )}
+          </>
+        ) : (
+          <p
+            style={{ color: palette.secondaryText }}
+            className="m-0 py-2 text-base"
+          >
+            等待影片字幕或開啟「即時語音辨識」以顯示多國精準字幕…
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}

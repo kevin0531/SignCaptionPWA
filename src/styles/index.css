@@ -1,0 +1,177 @@
+@import "tailwindcss";
+
+:root,
+:root[data-theme='dark'] {
+  --bg-canvas: #0e131b;
+  --bg-surface: #161e2b;
+  --bg-elevated: #1e293b;
+  --bg-well: #080c12;
+  --border-subtle: #283549;
+  --border-strong: #3b4d68;
+  --ink-primary: #f8fafc;
+  --ink-secondary: #b8c4d6;
+  --accent-lens: #f5b82e;
+  --accent-lens-ink: #0e131b;
+  --reticle-stroke: #f5b82e;
+  --accent-live: #38bdf8;
+  --accent-danger: #f87171;
+  --accent-ok: #34d399;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  color-scheme: dark;
+  text-autospace: normal;
+}
+
+:root[data-theme='light'] {
+  --bg-canvas: #f3f6fa;
+  --bg-surface: #ffffff;
+  --bg-elevated: #e6edf5;
+  --bg-well: #edf2f7;
+  --border-subtle: #cbd5e1;
+  --border-strong: #94a3b8;
+  --ink-primary: #0f172a;
+  --ink-secondary: #334155;
+  --accent-lens: #b45309;
+  --accent-lens-ink: #ffffff;
+  --reticle-stroke: #f5b82e;
+  --accent-live: #0369a1;
+  --accent-danger: #b91c1c;
+  --accent-ok: #047857;
+  color-scheme: light;
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    min-height: 100dvh;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: 'Noto Sans TC', 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    text-autospace: normal;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+    font-size: 1rem;
+    color: inherit;
+  }
+
+  /* Visible high-contrast focus ring for keyboard & switch accessibility */
+  :focus-visible {
+    outline: 3px solid var(--accent-lens);
+    outline-offset: 2px;
+  }
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native <dialog> backdrop & accessible layout */
+dialog.sc-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  width: min(760px, calc(100vw - 24px));
+  max-height: min(88dvh, 840px);
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.35);
+}
+
+dialog.sc-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(4px);
+}
+
+/* Custom high-contrast range slider */
+input[type='range'].sc-range {
+  accent-color: var(--accent-lens);
+  height: 28px;
+  cursor: pointer;
+}
+
+/* Touch-safe interactive surfaces */
+.touch-none-surface {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Optical reticle corner marks (always vivid amber over video canvas) */
+.reticle-corner {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-color: var(--reticle-stroke);
+  pointer-events: none;
+}
+
+.reticle-tl {
+  top: -2px;
+  left: -2px;
+  border-top: 4px solid var(--reticle-stroke);
+  border-left: 4px solid var(--reticle-stroke);
+}
+
+.reticle-tr {
+  top: -2px;
+  right: -2px;
+  border-top: 4px solid var(--reticle-stroke);
+  border-right: 4px solid var(--reticle-stroke);
+}
+
+.reticle-bl {
+  bottom: -2px;
+  left: -2px;
+  border-bottom: 4px solid var(--reticle-stroke);
+  border-left: 4px solid var(--reticle-stroke);
+}
+
+.reticle-br {
+  bottom: -2px;
+  right: -2px;
+  border-bottom: 4px solid var(--reticle-stroke);
+  border-right: 4px solid var(--reticle-stroke);
+}
+
+/* Safe-area utility classes */
+.safe-pt {
+  padding-top: max(8px, var(--safe-top));
+}
+
+.safe-pb {
+  padding-bottom: max(10px, var(--safe-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
