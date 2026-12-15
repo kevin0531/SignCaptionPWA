@@ -21,6 +21,7 @@ interface AssistiveCaptionBarProps {
   onChangeDisplayMode: (mode: CaptionDisplayMode) => void;
   onAdjustFontSize: (delta: number) => void;
   onOpenTranscript: () => void;
+  hideTranscriptButton?: boolean;
   compact?: boolean;
 }
 
@@ -29,36 +30,36 @@ const THEME_STYLES: Record<
   { bg: string; primaryText: string; secondaryText: string; border: string; markBg: string; markText: string }
 > = {
   'classic-dark': {
-    bg: 'rgba(8, 12, 18, VAR_OPACITY)',
-    primaryText: '#FFFFFF',
+    bg: 'rgba(28, 33, 43, VAR_OPACITY)',
+    primaryText: '#F8F6F0',
     secondaryText: '#CBD5E1',
-    border: '#334155',
-    markBg: '#F5B82E',
-    markText: '#0E131B',
+    border: '#475569',
+    markBg: '#F0C05A',
+    markText: '#1D222B',
   },
   'high-contrast-yellow': {
-    bg: 'rgba(6, 9, 14, VAR_OPACITY)',
+    bg: 'rgba(26, 30, 38, VAR_OPACITY)',
     primaryText: '#FDE047',
-    secondaryText: '#F1F5F9',
-    border: '#F5B82E',
-    markBg: '#38BDF8',
-    markText: '#08101A',
+    secondaryText: '#F1EFEA',
+    border: '#E5B23E',
+    markBg: '#66CBE8',
+    markText: '#141920',
   },
   'deep-navy': {
-    bg: 'rgba(13, 27, 48, VAR_OPACITY)',
+    bg: 'rgba(27, 42, 64, VAR_OPACITY)',
     primaryText: '#F8FAFC',
     secondaryText: '#BAE6FD',
-    border: '#38BDF8',
-    markBg: '#F5B82E',
-    markText: '#0E131B',
+    border: '#58A8D8',
+    markBg: '#F0C05A',
+    markText: '#141920',
   },
   'soft-light': {
-    bg: 'rgba(248, 250, 252, VAR_OPACITY)',
-    primaryText: '#0F172A',
-    secondaryText: '#334155',
-    border: '#94A3B8',
-    markBg: '#FDE047',
-    markText: '#0F172A',
+    bg: 'rgba(255, 253, 248, VAR_OPACITY)',
+    primaryText: '#2D251E',
+    secondaryText: '#635547',
+    border: '#C5B49B',
+    markBg: '#FDE68A',
+    markText: '#2D251E',
   },
 };
 
@@ -109,6 +110,7 @@ export function AssistiveCaptionBar({
   onChangeDisplayMode,
   onAdjustFontSize,
   onOpenTranscript,
+  hideTranscriptButton = false,
   compact = false,
 }: AssistiveCaptionBarProps) {
   if (!styleSettings.enabled) return null;
@@ -241,7 +243,7 @@ export function AssistiveCaptionBar({
           >
             <KubaiIcon name="plus" size={18} />
           </button>
-          {!compact && (
+          {!compact && !hideTranscriptButton && (
             <button
               type="button"
               onClick={onOpenTranscript}

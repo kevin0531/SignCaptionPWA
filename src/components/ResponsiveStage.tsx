@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   clamp,
   computeIframeCropCss,
@@ -131,8 +131,8 @@ export function ResponsiveStage({
   const magCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const magViewportRef = useRef<HTMLDivElement | null>(null);
 
-  const ytMainMountRef = useRef<HTMLDivElement | null>(null);
-  const ytMagMountRef = useRef<HTMLDivElement | null>(null);
+  const ytMainIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const ytMagIframeRef = useRef<HTMLIFrameElement | null>(null);
   const ytCoordinatorRef = useRef<DualYoutubeSyncCoordinator>(
     new DualYoutubeSyncCoordinator()
   );
@@ -141,6 +141,9 @@ export function ResponsiveStage({
   cropRef.current = crop;
   const fitModeRef = useRef(fitMode);
   fitModeRef.current = fitMode;
+  const onTimeUpdateRef = useRef(onTimeUpdate);
+  onTimeUpdateRef.current = onTimeUpdate;
+  const lastYtTimeRef = useRef<number>(0);
 
   const [magBoxSize, setMagBoxSize] = useState({ width: 320, height: 240 });
   const [stageBoxSize, setStageBoxSize] = useState({ width: 1000, height: 560 });
@@ -234,7 +237,7 @@ export function ResponsiveStage({
 
     const handleTime = () => {
       if (source.type !== 'demo') {
-        onTimeUpdate(video.currentTime || 0, video.duration || 0);
+        onTimeUpdateRef.current(video.currentTime || 0, video.duration || 0);
       }
     };
     video.addEventListener('timeupdate', handleTime);
@@ -249,7 +252,7 @@ export function ResponsiveStage({
         video.srcObject = null;
       }
     };
-  }, [isYoutube, source, onTimeUpdate]);
+  }, [isYoutube, source]);
 
   // Start 60fps Canvas magnifier for all non-YouTube sources
   useEffect(() => {
@@ -267,7 +270,7 @@ export function ResponsiveStage({
     });
   }, [isYoutube, magnifierVisible, source, layoutMode]);
 
-  // Initialize Dual-Sync YouTube IFrame Players
+  // Attach YouTube IFrame API directly onto real-origin main & magnifier <iframe> elements
   useEffect(() => {
     if (!isYoutube || !source.videoId) return;
     let cancelled = false;
@@ -282,83 +285,47 @@ export function ResponsiveStage({
       try {
         const YT = await loadYoutubeIframeApi();
         if (cancelled) return;
-        if (!ytMainMountRef.current || !ytMagMountRef.current) return;
 
-        ytMainMountRef.current.innerHTML = '';
-        ytMagMountRef.current.innerHTML = '';
-        const mainHost = document.createElement('div');
-        const magHost = document.createElement('div');
-        ytMainMountRef.current.appendChild(mainHost);
-        ytMagMountRef.current.appendChild(magHost);
-
-        const safeOrigin = window.location.origin.startsWith('http')
-          ? window.location.origin
-          : undefined;
-
-        mainPlayer = new YT.Player(mainHost, {
-          videoId: source.videoId,
-          width: '100%',
-          height: '100%',
-          playerVars: {
-            playsinline: 1,
-            rel: 0,
-            modestbranding: 1,
-            cc_load_policy: 0,
-            ...(safeOrigin ? { origin: safeOrigin } : {}),
-          },
-          events: {
-            onReady: () => {
-              if (!cancelled && mainPlayer) {
-                coordinator.attachMain(mainPlayer);
-                coordinator.startDriftMonitor((t, d) => onTimeUpdate(t, d));
-              }
+        if (ytMainIframeRef.current) {
+          mainPlayer = new YT.Player(ytMainIframeRef.current, {
+            events: {
+              onReady: () => {
+                if (!cancelled && mainPlayer) {
+                  coordinator.attachMain(mainPlayer);
+                  coordinator.startDriftMonitor((t, d) => {
+                    lastYtTimeRef.current = t;
+                    onTimeUpdateRef.current(t, d);
+                  });
+                }
+              },
+              onStateChange: (ev: { data: number }) => {
+                if (ev.data === 1) setYtStarted(true);
+                coordinator.handleMainStateChange(ev.data);
+              },
+              onError: (ev: { data: number }) => {
+                setYtError({
+                  code: ev.data,
+                  message: describeYoutubeError(ev.data),
+                });
+              },
             },
-            onStateChange: (ev: { data: number }) => {
-              if (ev.data === 1) setYtStarted(true);
-              coordinator.handleMainStateChange(ev.data);
-            },
-            onError: (ev: { data: number }) => {
-              setYtError({
-                code: ev.data,
-                message: describeYoutubeError(ev.data),
-              });
-            },
-          },
-        });
-
-        magPlayer = new YT.Player(magHost, {
-          videoId: source.videoId,
-          width: '100%',
-          height: '100%',
-          playerVars: {
-            playsinline: 1,
-            controls: 0,
-            disablekb: 1,
-            fs: 0,
-            mute: 1,
-            rel: 0,
-            iv_load_policy: 3,
-            modestbranding: 1,
-            cc_load_policy: 0,
-            ...(safeOrigin ? { origin: safeOrigin } : {}),
-          },
-          events: {
-            onReady: () => {
-              if (!cancelled && magPlayer) {
-                magPlayer.mute();
-                coordinator.attachMagnifier(magPlayer);
-              }
-            },
-          },
-        });
-      } catch (err) {
-        if (!cancelled) {
-          setYtError({
-            code: -1,
-            message:
-              err instanceof Error ? err.message : '無法初始化 YouTube 播放器',
           });
         }
+
+        if (magnifierVisible && ytMagIframeRef.current) {
+          magPlayer = new YT.Player(ytMagIframeRef.current, {
+            events: {
+              onReady: () => {
+                if (!cancelled && magPlayer) {
+                  magPlayer.mute();
+                  coordinator.attachMagnifier(magPlayer);
+                }
+              },
+            },
+          });
+        }
+      } catch {
+        // Direct embed iframes remain visible and playable even if iframe_api is blocked
       }
     };
 
@@ -376,9 +343,9 @@ export function ResponsiveStage({
         // ignore destroy errors
       }
     };
-  }, [isYoutube, source.videoId, onTimeUpdate]);
+  }, [isYoutube, source.videoId, layoutMode, magnifierVisible]);
 
-  // Handle external seek requests (e.g. clicking a line in TranscriptDrawer)
+  // Handle external seek requests (e.g. clicking a line in TranscriptDrawer / InlineTranscriptPanel)
   useEffect(() => {
     if (!seekRequest) return;
     if (isYoutube) {
@@ -531,32 +498,65 @@ export function ResponsiveStage({
     fitMode
   );
 
+  const clipTop = Math.max(0, Math.round(-iframeCss.offsetY));
+  const clipLeft = Math.max(0, Math.round(-iframeCss.offsetX));
+  const clipRight = Math.max(
+    0,
+    Math.round(iframeCss.innerWidthPx + iframeCss.offsetX - magBoxSize.width)
+  );
+  const clipBottom = Math.max(
+    0,
+    Math.round(iframeCss.innerHeightPx + iframeCss.offsetY - magBoxSize.height)
+  );
+
+  const { mainYoutubeEmbedSrc, magYoutubeEmbedSrc } = useMemo(() => {
+    if (!source.videoId) {
+      return { mainYoutubeEmbedSrc: '', magYoutubeEmbedSrc: '' };
+    }
+    const origin =
+      typeof window !== 'undefined' && window.location.origin.startsWith('http')
+        ? window.location.origin
+        : '';
+    const safeOriginParam = origin ? `&origin=${encodeURIComponent(origin)}` : '';
+    const resumeSec = Math.floor(lastYtTimeRef.current || 0);
+    const startParam = resumeSec > 1 ? `&start=${resumeSec}` : '';
+    const encodedId = encodeURIComponent(source.videoId);
+    return {
+      mainYoutubeEmbedSrc: `https://www.youtube.com/embed/${encodedId}?enablejsapi=1&playsinline=1&rel=0&modestbranding=1&cc_load_policy=0${startParam}${safeOriginParam}`,
+      magYoutubeEmbedSrc: `https://www.youtube.com/embed/${encodedId}?enablejsapi=1&playsinline=1&controls=0&disablekb=1&fs=0&mute=1&rel=0&iv_load_policy=3&modestbranding=1&cc_load_policy=0${startParam}${safeOriginParam}`,
+    };
+  }, [source.videoId, layoutMode]);
+
   const resolvedPip = resolvePipBox(pip, stageBoxSize.width, stageBoxSize.height);
 
   // Main Video Element Block
   const mainVideoBlock = (
-    <div className="relative h-full w-full overflow-hidden bg-black">
-      {isYoutube ? (
+    <div className="relative z-10 h-full w-full overflow-hidden bg-black">
+      {isYoutube && source.videoId ? (
         <>
-          <div ref={ytMainMountRef} className="h-full w-full" />
-          {/* iOS / iPadOS single-gesture dual-start overlay */}
+          <iframe
+            key={`yt-main-${source.videoId}-${layoutMode}`}
+            ref={ytMainIframeRef}
+            src={mainYoutubeEmbedSrc}
+            title={source.title}
+            referrerPolicy="strict-origin-when-cross-origin"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowFullScreen
+            className="block h-full w-full border-0"
+          />
+          {/* Non-blocking single-gesture sync helper pill (never covers desktop YouTube controls) */}
           {!ytStarted && !ytError && !isCropping && (
-            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/60 p-4 text-center">
-              <button
-                type="button"
-                onClick={() => {
-                  ytCoordinatorRef.current.startSynchronizedPlayback();
-                  setYtStarted(true);
-                }}
-                className="inline-flex min-h-14 items-center gap-2.5 rounded-2xl bg-[var(--accent-lens)] px-6 py-3 text-lg font-bold text-[var(--accent-lens-ink)] shadow-xl hover:brightness-105"
-              >
-                <KubaiIcon name="play" size={24} />
-                開始同步播放（原畫面 ＋ 手語放大）
-              </button>
-              <p className="max-w-md text-base text-[var(--ink-primary)]">
-                單鍵同步啟動主影片與手語放大視窗，相容 iPhone、iPad 與桌機瀏覽器。
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                ytCoordinatorRef.current.startSynchronizedPlayback();
+                setYtStarted(true);
+              }}
+              className="absolute bottom-14 left-3 z-20 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--accent-lens)] px-4 py-2 text-base font-bold text-[var(--accent-lens-ink)] shadow-xl hover:brightness-105"
+            >
+              <KubaiIcon name="play" size={18} />
+              同步播放
+            </button>
           )}
           {ytError && (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 bg-[var(--bg-canvas)]/95 p-6 text-center">
@@ -644,8 +644,17 @@ export function ResponsiveStage({
         </div>
       </div>
 
-      <div ref={magViewportRef} className="relative min-h-0 w-full flex-1 overflow-hidden">
-        {isYoutube ? (
+      <div
+        ref={magViewportRef}
+        style={{
+          overflow: 'clip',
+          clipPath: 'inset(0px)',
+          contain: 'layout paint size',
+          isolation: 'isolate',
+        }}
+        className="relative min-h-0 w-full flex-1 bg-[#090D14]"
+      >
+        {isYoutube && source.videoId ? (
           <div
             style={{
               position: 'absolute',
@@ -656,7 +665,20 @@ export function ResponsiveStage({
               pointerEvents: 'none',
             }}
           >
-            <div ref={ytMagMountRef} className="h-full w-full" />
+            <iframe
+              key={`yt-mag-${source.videoId}-${layoutMode}`}
+              ref={ytMagIframeRef}
+              src={magYoutubeEmbedSrc}
+              title="手語翻譯員放大鏡"
+              referrerPolicy="strict-origin-when-cross-origin"
+              allow="autoplay; encrypted-media"
+              tabIndex={-1}
+              style={{
+                clipPath: `inset(${clipTop}px ${clipRight}px ${clipBottom}px ${clipLeft}px)`,
+                pointerEvents: 'none',
+              }}
+              className="block h-full w-full border-0"
+            />
           </div>
         ) : (
           <canvas ref={magCanvasRef} className="block h-full w-full" />
@@ -677,16 +699,14 @@ export function ResponsiveStage({
     label: string;
     icon:
       | 'panel-right-open'
-      | 'square-split-vertical'
       | 'square-split-horizontal'
       | 'picture-in-picture'
       | 'scan-user';
   }> = [
     { id: 'studio-split', label: '手語＋逐字稿', icon: 'panel-right-open' },
-    { id: 'split-horizontal', label: '左右各半', icon: 'square-split-horizontal' },
-    { id: 'split-vertical', label: '上下分割', icon: 'square-split-vertical' },
-    { id: 'pip', label: '小窗模式', icon: 'picture-in-picture' },
-    { id: 'interpreter-focus', label: '翻譯員放大', icon: 'scan-user' },
+    { id: 'split-horizontal', label: '左右並排', icon: 'square-split-horizontal' },
+    { id: 'pip', label: '小窗', icon: 'picture-in-picture' },
+    { id: 'interpreter-focus', label: '專注手語', icon: 'scan-user' },
   ];
 
   return (
@@ -694,8 +714,8 @@ export function ResponsiveStage({
       ref={stageShellRef}
       className="flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)] safe-pt"
     >
-      {/* Top Broadcast Control Header */}
-      <header className="flex shrink-0 flex-nowrap items-center justify-between gap-x-3 gap-y-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 md:flex-wrap md:px-4">
+      {/* Simplified Top Control Bar */}
+      <header className="relative z-30 flex shrink-0 flex-nowrap items-center justify-between gap-x-3 gap-y-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 md:flex-wrap md:px-4">
         <div className="flex min-w-0 flex-1 items-center gap-2.5 md:flex-none md:shrink-0">
           <button
             type="button"
@@ -703,29 +723,29 @@ export function ResponsiveStage({
             className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-base font-medium hover:border-[var(--accent-lens)]"
           >
             <KubaiIcon name="x" size={18} />
-            更換來源
+            返回
           </button>
-          <div className="min-w-0 md:hidden 2xl:block 2xl:max-w-[260px]">
+          <div className="min-w-0 md:hidden 2xl:block 2xl:max-w-[240px]">
             <p className="m-0 truncate text-base font-semibold text-[var(--ink-primary)]">
               {source.title}
             </p>
           </div>
         </div>
 
-        {/* Desktop & Tablet inline mode + tool strip */}
+        {/* Simplified Desktop & Tablet Controls */}
         {!isMobile && (
           <div className="flex flex-wrap items-center gap-2">
             <div
               role="group"
               aria-label="切換手語放大擺放模式"
-              className="flex flex-wrap items-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-well)] p-1"
+              className="flex items-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-well)] p-1"
             >
               {layoutButtons.map((btn) => (
                 <button
                   key={btn.id}
                   type="button"
                   onClick={() => onChangeLayoutMode(btn.id)}
-                  className={`inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-base font-medium ${
+                  className={`inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-base font-medium ${
                     layoutMode === btn.id
                       ? 'bg-[var(--accent-lens)] font-bold text-[var(--accent-lens-ink)]'
                       : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
@@ -740,34 +760,34 @@ export function ResponsiveStage({
             <button
               type="button"
               onClick={onToggleCropMode}
-              className={`inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-base font-medium ${
+              className={`inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-base font-medium ${
                 isCropping
                   ? 'border-[var(--accent-lens)] bg-[var(--accent-lens)]/20 text-[var(--accent-lens)]'
                   : 'border-[var(--border-strong)] bg-[var(--bg-elevated)]'
               }`}
             >
               <KubaiIcon name="focus" size={18} />
-              框選
+              框選手語
             </button>
 
             <button
               type="button"
               onClick={onToggleLiveAsr}
-              className={`inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-base font-medium ${
+              className={`inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-base font-medium ${
                 isLiveAsrActive
                   ? 'border-[var(--accent-live)] bg-[var(--accent-live)]/20 text-[var(--accent-live)]'
                   : 'border-[var(--border-strong)] bg-[var(--bg-elevated)]'
               }`}
             >
               <KubaiIcon name={isLiveAsrActive ? 'mic' : 'mic-off'} size={18} />
-              {isLiveAsrActive ? '停止收音' : '語音辨識'}
+              {isLiveAsrActive ? '停止收音' : '語音翻譯'}
             </button>
 
             {viewport.canDocumentPip && !isYoutube && (
               <button
                 type="button"
                 onClick={() => void handleToggleDocumentPip()}
-                className={`inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-base font-medium ${
+                className={`inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-base font-medium ${
                   docPipSession
                     ? 'border-[var(--accent-ok)] bg-[var(--accent-ok)]/20 text-[var(--accent-ok)]'
                     : 'border-[var(--border-strong)] bg-[var(--bg-elevated)]'
@@ -777,33 +797,6 @@ export function ResponsiveStage({
                 {docPipSession ? '關置頂窗' : '置頂窗'}
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={onToggleCaptions}
-              aria-label="開關輔助字幕"
-              className={`inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-base font-medium ${
-                settings.captionStyle.enabled
-                  ? 'border-[var(--accent-live)] bg-[var(--accent-live)]/15 text-[var(--accent-live)]'
-                  : 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
-              }`}
-            >
-              <KubaiIcon
-                name={settings.captionStyle.enabled ? 'subtitles' : 'captions-off'}
-                size={18}
-              />
-              字幕
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleMagnifierVisible}
-              title="Alt + Shift + M"
-              className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-base font-medium"
-            >
-              <KubaiIcon name={magnifierVisible ? 'zoom-out' : 'zoom-in'} size={18} />
-              {magnifierVisible ? '隱藏放大' : '顯示放大'}
-            </button>
 
             <button
               type="button"
@@ -1065,7 +1058,7 @@ export function ResponsiveStage({
           )}
         </div>
 
-        {/* Dedicated Non-Overlapping High-Contrast Bilingual Assistive Caption Zone */}
+        {/* Dedicated Non-Overlapping High-Contrast Assistive Caption Zone */}
         <div className="shrink-0">
           <AssistiveCaptionBar
             activeSegment={activeSegment}
@@ -1079,6 +1072,7 @@ export function ResponsiveStage({
             onChangeDisplayMode={onChangeDisplayMode}
             onAdjustFontSize={onAdjustFontSize}
             onOpenTranscript={onOpenTranscript}
+            hideTranscriptButton={layoutMode === 'studio-split' && magnifierVisible}
             compact={isMobile}
           />
         </div>

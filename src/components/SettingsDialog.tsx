@@ -265,8 +265,8 @@ export function SettingsDialog({
                 <div className="grid grid-cols-2 gap-3">
                   {(
                     [
-                      ['dark', '深色系（低眩光劇院底）'],
-                      ['light', '淺色系（日間高對比紙白）'],
+                      ['dark', '柔和深色系（低疲勞炭灰）'],
+                      ['light', '暖色淺色系（溫潤紙白）'],
                     ] as Array<['dark' | 'light', string]>
                   ).map(([mode, label]) => (
                     <button

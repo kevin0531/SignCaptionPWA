@@ -104,24 +104,48 @@ export function loadYoutubeIframeApi(): Promise<NonNullable<Window['YT']>> {
   if (ytApiPromise) return ytApiPromise;
 
   ytApiPromise = new Promise((resolve, reject) => {
+    const timeoutId = window.setTimeout(() => {
+      if (!window.YT?.Player) {
+        ytApiPromise = null;
+        reject(new Error('YouTube 播放器載入逾時，請確認網路連線或是否被廣告封鎖器阻擋'));
+      }
+    }, 12000);
+
+    const finish = () => {
+      window.clearTimeout(timeoutId);
+      if (window.YT?.Player) {
+        resolve(window.YT);
+      } else {
+        ytApiPromise = null;
+        reject(new Error('YouTube IFrame API 載入未完成'));
+      }
+    };
+
     const existing = document.querySelector<HTMLScriptElement>(
       'script[src="https://www.youtube.com/iframe_api"]'
     );
     const prevCallback = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       prevCallback?.();
-      if (window.YT?.Player) {
-        resolve(window.YT);
-      } else {
-        reject(new Error('YouTube IFrame API 載入未完成'));
-      }
+      finish();
     };
+
+    // Poll briefly in case the script already finished loading before our callback attached
+    const pollId = window.setInterval(() => {
+      if (window.YT?.Player) {
+        window.clearInterval(pollId);
+        finish();
+      }
+    }, 150);
+    window.setTimeout(() => window.clearInterval(pollId), 12000);
 
     if (!existing) {
       const script = document.createElement('script');
       script.src = 'https://www.youtube.com/iframe_api';
       script.async = true;
       script.onerror = () => {
+        window.clearTimeout(timeoutId);
+        window.clearInterval(pollId);
         ytApiPromise = null;
         reject(new Error('無法載入 YouTube IFrame API（請確認網路連線）'));
       };

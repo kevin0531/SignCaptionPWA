@@ -136,7 +136,7 @@ export function App() {
       'meta[name="theme-color"]'
     );
     if (themeMeta) {
-      themeMeta.content = theme === 'light' ? '#F3F6FA' : '#0E131B';
+      themeMeta.content = theme === 'light' ? '#FAF5EC' : '#222731';
     }
   }, [settings.uiTheme]);
 
@@ -211,17 +211,12 @@ export function App() {
         setSplitRatio(viewport.deviceClass === 'mobile' ? 0.38 : 0.62);
         setRightSplitRatio(0.48);
         setPip(DEFAULT_PIP_POSITION);
-        // Trigger guided crop on first visit (except Demo mode which aligns with default box)
-        if (source.type !== 'demo' && !settings.hasCompletedOnboarding) {
-          setIsCropping(true);
-          setOnboardingStep(2);
-        } else {
-          setIsCropping(false);
-          setOnboardingStep(0);
-        }
+        // Never block initial YouTube playback with a dark crop overlay; let user press "框選手語" anytime
+        setIsCropping(false);
+        setOnboardingStep(0);
       }
     },
-    [defaultLayoutForDevice, settings.hasCompletedOnboarding, showToast, viewport.deviceClass]
+    [defaultLayoutForDevice, showToast, viewport.deviceClass]
   );
 
   const persistCurrentPreset = useCallback(
@@ -864,6 +859,10 @@ export function App() {
     };
   }, []);
 
+  const handleStableTimeUpdate = useCallback((sec: number) => {
+    setCurrentTimeSec(sec);
+  }, []);
+
   return (
     <>
       {!activeSource ? (
@@ -1009,7 +1008,7 @@ export function App() {
           onSwitchToScreenCapture={
             viewport.canScreenCapture ? () => void handleOpenScreenCapture() : undefined
           }
-          onTimeUpdate={(sec) => setCurrentTimeSec(sec)}
+          onTimeUpdate={handleStableTimeUpdate}
           demoControls={
             activeSource.type === 'demo'
               ? {

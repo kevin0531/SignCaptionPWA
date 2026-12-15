@@ -25,44 +25,50 @@ export async function resolveYoutubeMeta(
     throw new Error('請輸入有效的 YouTube 影片或直播連結（支援 /watch、/live/、youtu.be）');
   }
 
-  // 1. Try built-in API proxy if available (dev server or serverless deployment)
-  try {
-    const metaRes = await fetchFn(
-      `/api/youtube/meta?url=${encodeURIComponent(rawUrl)}`,
-      { signal: AbortSignal.timeout(8000) }
-    );
-    const contentType = metaRes.headers.get('content-type') || '';
-    if (metaRes.ok && contentType.includes('application/json')) {
-      const meta = (await metaRes.json()) as {
-        videoId?: string;
-        title?: string;
-        channelKey?: string;
-        channelName?: string;
-        embeddable?: boolean;
-        captionTracks?: YoutubeCaptionTrackInfo[];
-      };
-      if (meta.videoId) {
-        return {
-          videoId: meta.videoId,
-          title: meta.title || `YouTube 影片 ${meta.videoId}`,
-          channelKey: meta.channelKey || `yt:${meta.videoId}`,
-          channelName: meta.channelName || 'YouTube 頻道',
-          embeddable: meta.embeddable !== false,
-          captionTracks: meta.captionTracks || [],
-          staticHostMode: false,
+  // 1. Try built-in API proxy ONLY on localhost/non-GitHub-Pages hosts (avoids 404 console noise on github.io)
+  const isStaticPagesHost =
+    typeof window !== 'undefined' &&
+    window.location.hostname.endsWith('.github.io');
+
+  if (!isStaticPagesHost) {
+    try {
+      const metaRes = await fetchFn(
+        `/api/youtube/meta?url=${encodeURIComponent(rawUrl)}`,
+        { signal: AbortSignal.timeout(5000) }
+      );
+      const contentType = metaRes.headers.get('content-type') || '';
+      if (metaRes.ok && contentType.includes('application/json')) {
+        const meta = (await metaRes.json()) as {
+          videoId?: string;
+          title?: string;
+          channelKey?: string;
+          channelName?: string;
+          embeddable?: boolean;
+          captionTracks?: YoutubeCaptionTrackInfo[];
         };
+        if (meta.videoId) {
+          return {
+            videoId: meta.videoId,
+            title: meta.title || `YouTube 影片 ${meta.videoId}`,
+            channelKey: meta.channelKey || `yt:${meta.videoId}`,
+            channelName: meta.channelName || 'YouTube 頻道',
+            embeddable: meta.embeddable !== false,
+            captionTracks: meta.captionTracks || [],
+            staticHostMode: false,
+          };
+        }
       }
+    } catch {
+      // Fall through to static-host client fallback
     }
-  } catch {
-    // Fall through to static-host client fallback
   }
 
-  // 2. Pure static hosting fallback (GitHub Pages): fetch channel & title via CORS-enabled noembed
+  // 2. Pure static hosting fallback (GitHub Pages): fast oEmbed with short 2.5s timeout so UI never feels stuck
   try {
     const watchUrl = `https://www.youtube.com/watch?v=${localVideoId}`;
     const oembedRes = await fetchFn(
       `https://noembed.com/embed?url=${encodeURIComponent(watchUrl)}`,
-      { signal: AbortSignal.timeout(6000) }
+      { signal: AbortSignal.timeout(2500) }
     );
     if (oembedRes.ok) {
       const data = (await oembedRes.json()) as {

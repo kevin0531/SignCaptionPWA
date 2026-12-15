@@ -49,6 +49,12 @@ describe('youtubeSyncController & URL parsing', () => {
     expect(extractYoutubeVideoId('https://m.youtube.com/watch?v=dQw4w9WgXcQ')).toBe(
       'dQw4w9WgXcQ'
     );
+    expect(extractYoutubeVideoId('youtube.com/watch?v=dQw4w9WgXcQ')).toBe(
+      'dQw4w9WgXcQ'
+    );
+    expect(
+      extractYoutubeVideoId('推薦影片 https://youtu.be/dQw4w9WgXcQ 大家來看')
+    ).toBe('dQw4w9WgXcQ');
     expect(extractYoutubeVideoId('https://example.com/not-youtube')).toBeNull();
   });
 });

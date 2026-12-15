@@ -5,9 +5,20 @@
 
 export function extractYoutubeVideoId(input: string): string | null {
   const trimmed = input.trim();
+  if (!trimmed) return null;
   if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+
+  // Support share strings that include title text before/after a YouTube link
+  const embeddedUrlMatch = trimmed.match(
+    /(?:https?:\/\/)?(?:www\.|m\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\/[^\s]+/i
+  );
+  let candidateUrl = embeddedUrlMatch ? embeddedUrlMatch[0] : trimmed;
+  if (!/^https?:\/\//i.test(candidateUrl)) {
+    candidateUrl = `https://${candidateUrl}`;
+  }
+
   try {
-    const parsed = new URL(trimmed);
+    const parsed = new URL(candidateUrl);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
     const host = parsed.hostname.replace(/^www\./, '').replace(/^m\./, '');
     if (host === 'youtu.be') {

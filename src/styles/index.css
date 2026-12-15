@@ -2,20 +2,21 @@
 
 :root,
 :root[data-theme='dark'] {
-  --bg-canvas: #0e131b;
-  --bg-surface: #161e2b;
-  --bg-elevated: #1e293b;
-  --bg-well: #080c12;
-  --border-subtle: #283549;
-  --border-strong: #3b4d68;
-  --ink-primary: #f8fafc;
-  --ink-secondary: #b8c4d6;
-  --accent-lens: #f5b82e;
-  --accent-lens-ink: #0e131b;
-  --reticle-stroke: #f5b82e;
-  --accent-live: #38bdf8;
-  --accent-danger: #f87171;
-  --accent-ok: #34d399;
+  /* Soft Charcoal-Slate Dark Theme (gentle, glare-free, not pitch black) */
+  --bg-canvas: #222731;
+  --bg-surface: #2b3240;
+  --bg-elevated: #363f50;
+  --bg-well: #1d222b;
+  --border-subtle: #404b5f;
+  --border-strong: #58667e;
+  --ink-primary: #f5f2eb;
+  --ink-secondary: #c8cdd6;
+  --accent-lens: #f0c05a;
+  --accent-lens-ink: #1d222b;
+  --reticle-stroke: #f3c45b;
+  --accent-live: #66cbe8;
+  --accent-danger: #f58888;
+  --accent-ok: #5cd6a5;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -25,20 +26,21 @@
 }
 
 :root[data-theme='light'] {
-  --bg-canvas: #f3f6fa;
-  --bg-surface: #ffffff;
-  --bg-elevated: #e6edf5;
-  --bg-well: #edf2f7;
-  --border-subtle: #cbd5e1;
-  --border-strong: #94a3b8;
-  --ink-primary: #0f172a;
-  --ink-secondary: #334155;
-  --accent-lens: #b45309;
-  --accent-lens-ink: #ffffff;
+  /* Warm Daylight Linen Theme (warm cream paper + terracotta amber + deep teal) */
+  --bg-canvas: #faf5ec;
+  --bg-surface: #fffdf8;
+  --bg-elevated: #f2e8d8;
+  --bg-well: #f3ebdd;
+  --border-subtle: #e1d5c2;
+  --border-strong: #c5b49b;
+  --ink-primary: #2d251e;
+  --ink-secondary: #635547;
+  --accent-lens: #c25e00;
+  --accent-lens-ink: #fffdf8;
   --reticle-stroke: #f5b82e;
-  --accent-live: #0369a1;
+  --accent-live: #0f766e;
   --accent-danger: #b91c1c;
-  --accent-ok: #047857;
+  --accent-ok: #15803d;
   color-scheme: light;
 }
 
@@ -74,7 +76,6 @@
     color: inherit;
   }
 
-  /* Visible high-contrast focus ring for keyboard & switch accessibility */
   :focus-visible {
     outline: 3px solid var(--accent-lens);
     outline-offset: 2px;
@@ -86,7 +87,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Native <dialog> backdrop & accessible layout */
+/* Guarantee YouTube IFrame API injected iframes always fill their mount box */
+.yt-iframe-host iframe {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+  border: 0;
+}
+
 dialog.sc-dialog {
   margin: auto;
   padding: 0;
@@ -94,32 +102,29 @@ dialog.sc-dialog {
   border-radius: 16px;
   background: var(--bg-surface);
   color: var(--ink-primary);
-  width: min(760px, calc(100vw - 24px));
-  max-height: min(88dvh, 840px);
+  width: min(720px, calc(100vw - 24px));
+  max-height: min(88dvh, 820px);
   overflow: hidden;
-  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.35);
+  box-shadow: 0 24px 64px rgba(32, 24, 16, 0.28);
 }
 
 dialog.sc-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.62);
+  background: rgba(24, 22, 20, 0.52);
   backdrop-filter: blur(4px);
 }
 
-/* Custom high-contrast range slider */
 input[type='range'].sc-range {
   accent-color: var(--accent-lens);
   height: 28px;
   cursor: pointer;
 }
 
-/* Touch-safe interactive surfaces */
 .touch-none-surface {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
 
-/* Optical reticle corner marks (always vivid amber over video canvas) */
 .reticle-corner {
   position: absolute;
   width: 24px;
@@ -156,7 +161,6 @@ input[type='range'].sc-range {
   border-right: 4px solid var(--reticle-stroke);
 }
 
-/* Safe-area utility classes */
 .safe-pt {
   padding-top: max(8px, var(--safe-top));
 }

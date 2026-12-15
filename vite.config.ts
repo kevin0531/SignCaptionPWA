@@ -94,8 +94,8 @@ export default defineConfig({
         scope: './',
         display: 'standalone',
         orientation: 'any',
-        background_color: '#0E131B',
-        theme_color: '#0E131B',
+        background_color: '#222731',
+        theme_color: '#222731',
         categories: ['accessibility', 'utilities', 'education'],
         icons: [
           {
