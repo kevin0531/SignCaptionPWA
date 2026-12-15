@@ -1,4 +1,7 @@
-import { extractYoutubeVideoId } from '../utils/urlSecurity';
+import {
+  extractYoutubeVideoId,
+  validateSafeHttpsEndpoint,
+} from '../utils/urlSecurity';
 import type { RawCaptionCue, YoutubeCaptionTrackInfo } from '../types';
 
 export interface ResolvedYoutubeMeta {
@@ -11,30 +14,43 @@ export interface ResolvedYoutubeMeta {
   staticHostMode: boolean;
 }
 
+function resolveApiBase(customProxyUrl?: string): string | null {
+  if (customProxyUrl && customProxyUrl.trim()) {
+    try {
+      const safe = validateSafeHttpsEndpoint(customProxyUrl);
+      return safe.toString().replace(/\/$/, '');
+    } catch {
+      return null;
+    }
+  }
+  const isStaticPagesHost =
+    typeof window !== 'undefined' &&
+    window.location.hostname.endsWith('.github.io');
+  return isStaticPagesHost ? null : '';
+}
+
 /**
  * Resolves YouTube metadata & channel identity for channel memory.
- * Works both when /api/youtube/meta is available (local dev / Cloudflare / Vercel)
- * AND on pure static hosting (GitHub Pages) via client-side parsing + CORS oEmbed fallback.
+ * Works with local dev /api, optional self-hosted HTTPS proxy (Cloudflare Worker),
+ * AND pure static GitHub Pages via client-side parsing + CORS oEmbed fallback.
  */
 export async function resolveYoutubeMeta(
   rawUrl: string,
-  fetchFn: typeof fetch = fetch
+  fetchFn: typeof fetch = fetch,
+  customProxyUrl?: string
 ): Promise<ResolvedYoutubeMeta> {
   const localVideoId = extractYoutubeVideoId(rawUrl);
   if (!localVideoId) {
     throw new Error('請輸入有效的 YouTube 影片或直播連結（支援 /watch、/live/、youtu.be）');
   }
 
-  // 1. Try built-in API proxy ONLY on localhost/non-GitHub-Pages hosts (avoids 404 console noise on github.io)
-  const isStaticPagesHost =
-    typeof window !== 'undefined' &&
-    window.location.hostname.endsWith('.github.io');
+  const apiBase = resolveApiBase(customProxyUrl);
 
-  if (!isStaticPagesHost) {
+  if (apiBase !== null) {
     try {
       const metaRes = await fetchFn(
-        `/api/youtube/meta?url=${encodeURIComponent(rawUrl)}`,
-        { signal: AbortSignal.timeout(5000) }
+        `${apiBase}/api/youtube/meta?url=${encodeURIComponent(rawUrl)}`,
+        { signal: AbortSignal.timeout(6000) }
       );
       const contentType = metaRes.headers.get('content-type') || '';
       if (metaRes.ok && contentType.includes('application/json')) {
@@ -112,11 +128,15 @@ export async function resolveYoutubeMeta(
  */
 export async function fetchYoutubeCaptionsIfAvailable(
   videoId: string,
-  fetchFn: typeof fetch = fetch
+  fetchFn: typeof fetch = fetch,
+  customProxyUrl?: string
 ): Promise<{ cues: RawCaptionCue[]; selectedLang: string | null } | null> {
+  const apiBase = resolveApiBase(customProxyUrl);
+  if (apiBase === null) return null;
+
   try {
     const res = await fetchFn(
-      `/api/youtube/captions?videoId=${encodeURIComponent(videoId)}`,
+      `${apiBase}/api/youtube/captions?videoId=${encodeURIComponent(videoId)}`,
       { signal: AbortSignal.timeout(10000) }
     );
     const contentType = res.headers.get('content-type') || '';

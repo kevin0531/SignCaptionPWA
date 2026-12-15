@@ -157,6 +157,7 @@ export interface TranslationSettings {
   openaiBaseUrl: string;
   openaiModel: string;
   deeplApiKey: string;
+  captionProxyUrl?: string;
   glossary: GlossaryEntry[];
 }
 
@@ -244,6 +245,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     openaiBaseUrl: 'https://api.openai.com/v1',
     openaiModel: 'gpt-4o-mini',
     deeplApiKey: '',
+    captionProxyUrl: '',
     glossary: [],
   },
   hasCompletedOnboarding: false,

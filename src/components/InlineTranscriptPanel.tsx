@@ -17,11 +17,14 @@ interface InlineTranscriptPanelProps {
   activeSegmentId: string | null;
   displayMode: CaptionDisplayMode;
   title: string;
+  sourceUrl?: string;
   sourceLang: 'auto' | LanguageCode;
   isLiveAsrActive: boolean;
+  canCaptureTabAudio: boolean;
   asrFeedback: string | null;
   onChangeSourceLang: (lang: 'auto' | LanguageCode) => void;
   onToggleLiveAsr: () => void;
+  onStartTabAudioAsr: () => void;
   onPasteTranscriptText: (rawText: string) => void;
   onSeekTo: (seconds: number) => void;
   onImportSubtitleFile: (file: File) => Promise<void>;
@@ -37,11 +40,14 @@ export function InlineTranscriptPanel({
   activeSegmentId,
   displayMode,
   title,
+  sourceUrl,
   sourceLang,
   isLiveAsrActive,
+  canCaptureTabAudio,
   asrFeedback,
   onChangeSourceLang,
   onToggleLiveAsr,
+  onStartTabAudioAsr,
   onPasteTranscriptText,
   onSeekTo,
   onImportSubtitleFile,
@@ -99,8 +105,11 @@ export function InlineTranscriptPanel({
   const handleQuickClipboardPaste = async () => {
     try {
       const text = await navigator.clipboard.readText();
-      if (text.trim()) {
-        onPasteTranscriptText(text);
+      const trimmed = text.trim();
+      // Ignore if clipboard still only holds the YouTube URL just pasted by the user
+      const isJustUrl = /^https?:\/\/\S+$/i.test(trimmed);
+      if (trimmed && !isJustUrl) {
+        onPasteTranscriptText(trimmed);
         setShowPasteBox(false);
         return;
       }
@@ -189,9 +198,22 @@ export function InlineTranscriptPanel({
       {/* Inline Paste YouTube Transcript Drawer */}
       {showPasteBox && (
         <div className="shrink-0 space-y-2 border-b border-[var(--border-subtle)] bg-[var(--bg-well)] p-3">
-          <p className="m-0 text-base text-[var(--ink-secondary)]">
-            直接貼上 YouTube「顯示逐字稿」複製的文字（含 `0:00` 時間軸）或 SRT 內容，自動對時並翻譯：
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="m-0 text-base text-[var(--ink-secondary)]">
+              請貼上 YouTube「顯示逐字稿」複製的文字（含 0:00 時間軸）或 SRT：
+            </p>
+            {sourceUrl && (
+              <a
+                href={sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-base font-medium text-[var(--accent-live)] underline underline-offset-4"
+              >
+                <KubaiIcon name="external-link" size={16} />
+                開啟原片複製
+              </a>
+            )}
+          </div>
           <textarea
             rows={4}
             value={pasteDraft}
@@ -292,6 +314,16 @@ export function InlineTranscriptPanel({
               </div>
 
               <div className="flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-2.5">
+                {canCaptureTabAudio && (
+                  <button
+                    type="button"
+                    onClick={onStartTabAudioAsr}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--accent-live)] bg-[var(--accent-live)]/12 px-3 py-1.5 text-base font-semibold text-[var(--accent-live)] hover:bg-[var(--accent-live)]/20"
+                  >
+                    <KubaiIcon name="volume-2" size={18} />
+                    直接抓分頁聲音翻譯
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleQuickClipboardPaste()}

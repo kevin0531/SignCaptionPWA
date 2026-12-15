@@ -241,6 +241,21 @@ export function SettingsDialog({
                     className="min-h-11 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2"
                   />
                 </label>
+
+                <label className="flex flex-col gap-1.5 text-base">
+                  <span className="font-semibold">
+                    自訂 YouTube 字幕代理網址（選填，如自架 Cloudflare Worker）
+                  </span>
+                  <input
+                    type="url"
+                    value={settings.translation.captionProxyUrl || ''}
+                    onChange={(e) =>
+                      updateTranslation({ captionProxyUrl: e.target.value })
+                    }
+                    placeholder="https://your-worker.workers.dev"
+                    className="min-h-11 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2"
+                  />
+                </label>
               </div>
 
               <div className="flex items-center justify-between gap-3">

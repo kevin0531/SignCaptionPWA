@@ -11,6 +11,7 @@ import { KubaiIcon } from './KubaiIcon';
 
 interface AssistiveCaptionBarProps {
   activeSegment: CaptionSegment | null;
+  totalSegments?: number;
   interimText: string | null;
   styleSettings: CaptionStyleSettings;
   sourceLang: 'auto' | LanguageCode;
@@ -104,6 +105,7 @@ function renderHighlightedText(
 
 export function AssistiveCaptionBar({
   activeSegment,
+  totalSegments = 0,
   interimText,
   styleSettings,
   sourceLang,
@@ -334,8 +336,10 @@ export function AssistiveCaptionBar({
           >
             {asrFeedback ||
               (isLiveAsrActive
-                ? '正在聆聽麥克風語音…（若戴著耳機，請改外放音量或點右側「貼上」YouTube 逐字稿）'
-                : '點擊「語音翻譯」即時收音，或於右側逐字稿「貼上」YouTube 逐字稿／匯入 SRT。')}
+                ? '正在即時聆聽音訊…（若戴著耳機，可改點右側「抓分頁聲音翻譯」或貼上逐字稿）'
+                : totalSegments > 0
+                ? `已載入 ${totalSegments} 句逐字稿（播放影片或點擊右側逐字稿立即同步）`
+                : '點擊「語音翻譯」即時收音，或於右側逐字稿「直接抓分頁聲音」／「貼上逐字稿」。')}
           </p>
         )}
       </div>

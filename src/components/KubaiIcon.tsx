@@ -16,6 +16,10 @@ for (const [filePath, svgContent] of Object.entries(rawIcons)) {
 
 export type KubaiIconName =
   | 'accessibility'
+  | 'arrow-down-left'
+  | 'arrow-down-right'
+  | 'arrow-up-left'
+  | 'arrow-up-right'
   | 'audio-waveform'
   | 'bookmark'
   | 'camera'
@@ -28,6 +32,7 @@ export type KubaiIconName =
   | 'clipboard-paste'
   | 'copy'
   | 'download'
+  | 'expand'
   | 'external-link'
   | 'file-video'
   | 'focus'
@@ -53,6 +58,7 @@ export type KubaiIconName =
   | 'screen-share'
   | 'search'
   | 'settings'
+  | 'shrink'
   | 'sliders'
   | 'smartphone'
   | 'sparkles'
