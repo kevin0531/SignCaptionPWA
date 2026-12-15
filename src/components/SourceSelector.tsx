@@ -139,7 +139,7 @@ export function SourceSelector({
               className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-base font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
             >
               <KubaiIcon name="sliders" size={18} className="text-[var(--accent-lens)]" />
-              {uiTheme === 'dark' ? '暖色淺色' : '柔和深色'}
+              {uiTheme === 'dark' ? '暖色淺色' : '純淨深色'}
             </button>
             <button
               type="button"

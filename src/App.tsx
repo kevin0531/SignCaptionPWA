@@ -136,7 +136,7 @@ export function App() {
       'meta[name="theme-color"]'
     );
     if (themeMeta) {
-      themeMeta.content = theme === 'light' ? '#FAF5EC' : '#222731';
+      themeMeta.content = theme === 'light' ? '#FAF5EC' : '#18191C';
     }
   }, [settings.uiTheme]);
 

@@ -2,21 +2,21 @@
 
 :root,
 :root[data-theme='dark'] {
-  /* Soft Charcoal-Slate Dark Theme (gentle, glare-free, not pitch black) */
-  --bg-canvas: #222731;
-  --bg-surface: #2b3240;
-  --bg-elevated: #363f50;
-  --bg-well: #1d222b;
-  --border-subtle: #404b5f;
-  --border-strong: #58667e;
-  --ink-primary: #f5f2eb;
-  --ink-secondary: #c8cdd6;
-  --accent-lens: #f0c05a;
-  --accent-lens-ink: #1d222b;
-  --reticle-stroke: #f3c45b;
-  --accent-live: #66cbe8;
-  --accent-danger: #f58888;
-  --accent-ok: #5cd6a5;
+  /* Clean Neutral Graphite Dark Theme (crisp, airy, zero muddy gray/blue cast) */
+  --bg-canvas: #18191c;
+  --bg-surface: #202226;
+  --bg-elevated: #2a2d33;
+  --bg-well: #131417;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --ink-primary: #f7f8fa;
+  --ink-secondary: #a1a7b3;
+  --accent-lens: #f5b731;
+  --accent-lens-ink: #131417;
+  --reticle-stroke: #f5b731;
+  --accent-live: #4cc2ff;
+  --accent-danger: #f87171;
+  --accent-ok: #34d399;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
