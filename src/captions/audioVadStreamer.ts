@@ -21,7 +21,8 @@ export interface LiveAsrOptions {
   glossary?: GlossaryEntry[];
   onChunk: (chunk: LiveTranscriptChunk) => void;
   onStatus?: (status: string) => void;
-  onError?: (message: string) => void;
+  onAudioLevel?: (level: number) => void;
+  onError?: (message: string, fatal?: boolean) => void;
 }
 
 interface SpeechRecognitionEventLike {
@@ -55,6 +56,45 @@ export function isWebSpeechSupported(): boolean {
   return getSpeechRecognitionCtor() !== null;
 }
 
+export function describeSpeechError(code: string): { message: string; fatal: boolean } {
+  switch (code) {
+    case 'not-allowed':
+    case 'permission-denied':
+      return {
+        message: '麥克風權限被拒絕：請在瀏覽器網址列左側允許麥克風存取後再開啟語音翻譯。',
+        fatal: true,
+      };
+    case 'audio-capture':
+      return {
+        message: '找不到可用的麥克風輸入裝置，請確認系統麥克風設定。',
+        fatal: true,
+      };
+    case 'service-not-allowed':
+    case 'network':
+      return {
+        message:
+          '目前瀏覽器無法連線內建語音辨識服務（常見於內嵌視窗或阻擋語音服務的瀏覽器）。請用 Google Chrome / Edge 開啟，或至「設定」填入 Gemini API Key 使用高精度音訊直譯。',
+        fatal: true,
+      };
+    case 'language-not-supported':
+      return {
+        message: '瀏覽器內建語音辨識不支援此收音語言，請切換其他收音語言或使用 Gemini 音訊直譯。',
+        fatal: true,
+      };
+    case 'no-speech':
+      return {
+        message:
+          '未偵測到麥克風人聲（若您戴著耳機，麥克風聽不到 YouTube 聲音；請改為外放，或點擊「貼上逐字稿」）。',
+        fatal: false,
+      };
+    default:
+      return {
+        message: `語音辨識發生錯誤（${code}），請重試或檢查網路與麥克風設定。`,
+        fatal: true,
+      };
+  }
+}
+
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -83,25 +123,93 @@ function pickSupportedAudioMimeType(): string {
 }
 
 /**
- * Starts browser-native Web Speech recognition (free, zero API key, works on desktop & mobile mic).
+ * Starts a lightweight Web Audio RMS volume monitor (0..1) so users immediately see
+ * whether their microphone or captured tab stream is receiving audio.
+ */
+function startAudioLevelMonitor(
+  stream: MediaStream,
+  onAudioLevel?: (level: number) => void
+): () => void {
+  if (!onAudioLevel || stream.getAudioTracks().length === 0) return () => {};
+  let audioCtx: AudioContext | null = null;
+  let timerId: number | null = null;
+
+  try {
+    audioCtx = new AudioContext();
+    const src = audioCtx.createMediaStreamSource(stream);
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 512;
+    src.connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    timerId = window.setInterval(() => {
+      analyser.getFloatTimeDomainData(buf);
+      let sumSq = 0;
+      for (let i = 0; i < buf.length; i++) sumSq += buf[i] * buf[i];
+      const rms = Math.sqrt(sumSq / buf.length);
+      // Map RMS (~0..0.25) smoothly to 0..1 bar meter
+      onAudioLevel(Math.min(1, rms * 5.5));
+    }, 80);
+  } catch {
+    return () => {};
+  }
+
+  return () => {
+    if (timerId !== null) window.clearInterval(timerId);
+    onAudioLevel(0);
+    if (audioCtx) void audioCtx.close().catch(() => {});
+  };
+}
+
+/**
+ * Starts browser-native Web Speech recognition with:
+ * - Explicit spoken language selection
+ * - Live microphone level meter
+ * - Clean stop & actionable message on fatal errors (never loops silently!)
  */
 export function startBrowserSpeechRecognition(
   options: LiveAsrOptions
 ): () => void {
   const Ctor = getSpeechRecognitionCtor();
   if (!Ctor) {
-    options.onError?.('此瀏覽器不支援原生語音辨識，請在設定中填入 Gemini API Key 使用音訊直譯模式。');
+    options.onError?.(
+      '此瀏覽器不支援原生語音辨識，請改用 Chrome／Edge 或於「設定」填入 Gemini API Key 使用音訊直譯。',
+      true
+    );
     return () => {};
   }
 
   let active = true;
+  let micStream: MediaStream | null = null;
+  let stopMeter: (() => void) | null = null;
+
   const recognition = new Ctor();
-  const langInfo = SUPPORTED_LANGUAGES.find(
-    (l) => l.code === (options.sourceLang === 'auto' ? 'zh-TW' : options.sourceLang)
-  );
-  recognition.lang = langInfo?.speechLocale || 'zh-TW';
+  const effectiveCode: LanguageCode =
+    options.sourceLang === 'auto' ? 'en' : options.sourceLang;
+  const langInfo = SUPPORTED_LANGUAGES.find((l) => l.code === effectiveCode);
+  recognition.lang = langInfo?.speechLocale || 'en-US';
   recognition.continuous = true;
   recognition.interimResults = true;
+
+  // Optionally open mic meter so user sees real-time sound energy reaching the mic
+  if (
+    options.onAudioLevel &&
+    typeof navigator !== 'undefined' &&
+    navigator.mediaDevices?.getUserMedia
+  ) {
+    void navigator.mediaDevices
+      .getUserMedia({ audio: true })
+      .then((stream) => {
+        if (!active) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        micStream = stream;
+        stopMeter = startAudioLevelMonitor(stream, options.onAudioLevel);
+      })
+      .catch(() => {
+        // Recognition itself handles permission errors
+      });
+  }
 
   recognition.onresult = (event) => {
     let interim = '';
@@ -113,7 +221,7 @@ export function startBrowserSpeechRecognition(
         options.onChunk({
           original: text,
           isFinal: true,
-          engineUsed: '瀏覽器原生語音辨識',
+          engineUsed: '即時語音辨識',
         });
       } else {
         interim += `${text} `;
@@ -123,14 +231,25 @@ export function startBrowserSpeechRecognition(
       options.onChunk({
         original: interim.trim(),
         isFinal: false,
-        engineUsed: '瀏覽器原生語音辨識',
+        engineUsed: '即時語音辨識',
       });
     }
   };
 
   recognition.onerror = (ev) => {
-    if (ev.error === 'aborted' || ev.error === 'no-speech') return;
-    options.onError?.(`瀏覽器語音辨識錯誤：${ev.error}`);
+    if (ev.error === 'aborted') return;
+    const info = describeSpeechError(ev.error);
+    if (info.fatal) {
+      active = false;
+      try {
+        recognition.stop();
+      } catch {
+        // ignore
+      }
+      stopMeter?.();
+      micStream?.getTracks().forEach((t) => t.stop());
+    }
+    options.onError?.(info.message, info.fatal);
   };
 
   recognition.onend = () => {
@@ -138,22 +257,27 @@ export function startBrowserSpeechRecognition(
       try {
         recognition.start();
       } catch {
-        // ignore restart race
+        active = false;
       }
     }
   };
 
   try {
     recognition.start();
-    options.onStatus?.('已啟動免費麥克風即時辨識');
+    const spokenName = langInfo?.label || recognition.lang;
+    options.onStatus?.(`麥克風收音中（聽寫語系：${spokenName}）`);
   } catch (err) {
+    active = false;
     options.onError?.(
-      err instanceof Error ? err.message : '無法啟動瀏覽器語音辨識'
+      err instanceof Error ? err.message : '無法啟動瀏覽器語音辨識',
+      true
     );
   }
 
   return () => {
     active = false;
+    stopMeter?.();
+    micStream?.getTracks().forEach((t) => t.stop());
     try {
       recognition.stop();
     } catch {
@@ -163,26 +287,27 @@ export function startBrowserSpeechRecognition(
 }
 
 /**
- * VAD-gated audio chunker for both Desktop Tab Capture audio tracks AND Mobile/Tablet Mic.
- * Only transmits chunks that contain actual speech energy (saving bandwidth & API cost),
- * sending them directly to Gemini Multimodal audio-to-translation via /api/transcribe.
+ * VAD-gated audio chunker for Desktop Tab Capture audio tracks AND Mobile/Tablet Mic.
+ * Supports both /api/transcribe proxy and direct browser-to-Gemini calls on static GitHub Pages.
  */
 export function startVadAudioTranslation(options: LiveAsrOptions): () => void {
   const { stream } = options;
   if (!stream || stream.getAudioTracks().length === 0) {
-    options.onError?.('找不到音訊軌道，請確認已允許麥克風或勾選「分享分頁音訊」。');
+    options.onError?.(
+      '找不到音訊軌道，請確認已允許麥克風或勾選「分享分頁音訊」。',
+      true
+    );
     return () => {};
   }
 
   if (typeof MediaRecorder === 'undefined') {
-    options.onError?.('此瀏覽器不支援 MediaRecorder 音訊錄製。');
+    options.onError?.('此瀏覽器不支援 MediaRecorder 音訊錄製。', true);
     return () => {};
   }
 
   const audioOnlyStream = new MediaStream(stream.getAudioTracks());
   const mimeType = pickSupportedAudioMimeType();
 
-  // Energy-based Voice Activity Detection via Web Audio AnalyserNode
   let audioCtx: AudioContext | null = null;
   let analyser: AnalyserNode | null = null;
   let peakRmsInWindow = 0;
@@ -205,9 +330,9 @@ export function startVadAudioTranslation(options: LiveAsrOptions): () => void {
       }
       const rms = Math.sqrt(sumSq / buf.length);
       if (rms > peakRmsInWindow) peakRmsInWindow = rms;
-    }, 120);
+      options.onAudioLevel?.(Math.min(1, rms * 5.5));
+    }, 90);
   } catch {
-    // Proceed without VAD gating if AudioContext fails
     peakRmsInWindow = 0.05;
   }
 
@@ -215,7 +340,7 @@ export function startVadAudioTranslation(options: LiveAsrOptions): () => void {
   let cycleTimer: number | null = null;
   let activeRecorder: MediaRecorder | null = null;
   const CHUNK_MS = 3500;
-  const VAD_THRESHOLD = 0.012;
+  const VAD_THRESHOLD = 0.01;
 
   const sendAudioChunk = async (blob: Blob) => {
     if (blob.size < 1200) return;
@@ -224,36 +349,40 @@ export function startVadAudioTranslation(options: LiveAsrOptions): () => void {
       const model = options.geminiModel || 'gemini-2.5-flash';
       const mime = blob.type || mimeType || 'audio/webm';
 
-      // 1. Try /api/transcribe when backend proxy exists
       let result: { original?: string; translated?: string; engineUsed?: string } | null = null;
-      try {
-        const res = await fetch('/api/transcribe', {
-          method: 'POST',
-          signal: AbortSignal.timeout(16000),
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            audioBase64,
-            mimeType: mime,
-            sourceLang: options.sourceLang,
-            targetLang: options.targetLang,
-            glossary: options.glossary || [],
-            apiKey: options.geminiApiKey || undefined,
-            model,
-          }),
-        });
-        const contentType = res.headers.get('content-type') || '';
-        if (res.ok && contentType.includes('application/json')) {
-          result = (await res.json()) as {
-            original?: string;
-            translated?: string;
-            engineUsed?: string;
-          };
+      const isStaticPagesHost =
+        typeof window !== 'undefined' &&
+        window.location.hostname.endsWith('.github.io');
+
+      if (!isStaticPagesHost) {
+        try {
+          const res = await fetch('/api/transcribe', {
+            method: 'POST',
+            signal: AbortSignal.timeout(16000),
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              audioBase64,
+              mimeType: mime,
+              sourceLang: options.sourceLang,
+              targetLang: options.targetLang,
+              glossary: options.glossary || [],
+              apiKey: options.geminiApiKey || undefined,
+              model,
+            }),
+          });
+          const contentType = res.headers.get('content-type') || '';
+          if (res.ok && contentType.includes('application/json')) {
+            result = (await res.json()) as {
+              original?: string;
+              translated?: string;
+              engineUsed?: string;
+            };
+          }
+        } catch {
+          result = null;
         }
-      } catch {
-        result = null;
       }
 
-      // 2. Direct browser-to-Gemini Multimodal fallback (for pure static GitHub Pages!)
       if (!result && options.geminiApiKey && isValidModelIdentifier(model)) {
         const glossaryLines = (options.glossary || [])
           .slice(0, 60)
@@ -296,7 +425,7 @@ export function startVadAudioTranslation(options: LiveAsrOptions): () => void {
         );
 
         if (!directRes.ok) {
-          options.onError?.(`Gemini 音訊直譯回應錯誤 (${directRes.status})`);
+          options.onError?.(`Gemini 音訊直譯回應錯誤 (${directRes.status})`, directRes.status === 401 || directRes.status === 403);
           return;
         }
         const json = (await directRes.json()) as {
@@ -312,7 +441,7 @@ export function startVadAudioTranslation(options: LiveAsrOptions): () => void {
         result = {
           original: (parsed.original || '').trim(),
           translated: (parsed.translated || '').trim(),
-          engineUsed: 'Gemini 瀏覽器直譯',
+          engineUsed: 'Gemini 音訊直譯',
         };
       }
 
@@ -326,7 +455,8 @@ export function startVadAudioTranslation(options: LiveAsrOptions): () => void {
       }
     } catch (err) {
       options.onError?.(
-        err instanceof Error ? err.message : '音訊辨識網路連線失敗'
+        err instanceof Error ? err.message : '音訊辨識網路連線失敗',
+        false
       );
     }
   };
@@ -373,6 +503,7 @@ export function startVadAudioTranslation(options: LiveAsrOptions): () => void {
     running = false;
     if (cycleTimer !== null) window.clearTimeout(cycleTimer);
     if (vadInterval !== null) window.clearInterval(vadInterval);
+    options.onAudioLevel?.(0);
     if (activeRecorder && activeRecorder.state === 'recording') {
       try {
         activeRecorder.stop();

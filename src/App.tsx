@@ -35,7 +35,10 @@ import {
   mergeCaptionCues,
   postProcessTranslation,
 } from './captions/sentenceMerger';
-import { parseSubtitleFile } from './captions/srtVttParser';
+import {
+  parseFlexibleTranscriptText,
+  parseSubtitleFile,
+} from './captions/srtVttParser';
 import {
   startBrowserSpeechRecognition,
   startVadAudioTranslation,
@@ -96,6 +99,8 @@ export function App() {
   const [interimText, setInterimText] = useState<string | null>(null);
   const [isTranslating, setIsTranslating] = useState(false);
   const [isLiveAsrActive, setIsLiveAsrActive] = useState(false);
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [asrFeedback, setAsrFeedback] = useState<string | null>(null);
   const [engineBadge, setEngineBadge] = useState('輔助字幕待命');
   const [seekRequest, setSeekRequest] = useState<{ time: number; seq: number } | null>(
     null
@@ -246,6 +251,8 @@ export function App() {
     stopAsrRef.current?.();
     stopAsrRef.current = null;
     setIsLiveAsrActive(false);
+    setAudioLevel(0);
+    setAsrFeedback(null);
     setInterimText(null);
     translatingIdsRef.current.clear();
 
@@ -620,146 +627,248 @@ export function App() {
     }
   }, [applyChannelPresetOrDefault, cleanupActiveSession, showToast]);
 
-  // Toggle Live ASR (Tab audio via Gemini VAD OR Mic via Gemini VAD / Free Browser SpeechRecognition)
+  // Start or stop Live ASR with instant display, live audio meter, and clean fatal error feedback
+  const startLiveAsrWithLang = useCallback(
+    async (overrideSourceLang?: 'auto' | AppSettings['translation']['targetLang']) => {
+      stopAsrRef.current?.();
+      stopAsrRef.current = null;
+      setAsrFeedback(null);
+      setAudioLevel(0);
+
+      const effectiveTranslationSettings = overrideSourceLang
+        ? { ...settings.translation, sourceLang: overrideSourceLang }
+        : settings.translation;
+
+      liveStartMsRef.current = Date.now();
+
+      const pushLiveChunk = async (chunk: {
+        original: string;
+        translated?: string;
+        isFinal: boolean;
+        engineUsed: string;
+      }) => {
+        setAsrFeedback(null);
+        if (!chunk.isFinal) {
+          setInterimText(chunk.original);
+          return;
+        }
+        setInterimText(null);
+        const elapsedLiveSec = (Date.now() - liveStartMsRef.current) / 1000;
+        const nowSec =
+          currentTimeRef.current > 0 ? currentTimeRef.current : elapsedLiveSec;
+        const segId = `live-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+        // 1. Append immediately with 0ms delay so UI responds instantaneously
+        const immediateTranslated = chunk.translated
+          ? postProcessTranslation(chunk.translated, effectiveTranslationSettings.targetLang)
+          : undefined;
+
+        const baseSeg: CaptionSegment = {
+          id: segId,
+          startSec: nowSec,
+          endSec: nowSec + 4,
+          originalText: chunk.original,
+          cleanedText: chunk.original,
+          translatedText: immediateTranslated,
+          targetLang: effectiveTranslationSettings.targetLang,
+          engineUsed: chunk.engineUsed,
+          isLive: true,
+          highlights: extractHighlights(
+            immediateTranslated || chunk.original,
+            settings.captionStyle.customKeywords
+          ),
+        };
+        setEngineBadge(chunk.engineUsed);
+        setSegments((prev) => [...prev.slice(-299), baseSeg]);
+
+        // 2. If not already translated in one step (Web Speech), translate asynchronously and patch in place
+        if (!immediateTranslated) {
+          setIsTranslating(true);
+          try {
+            const res = await translateCaptionBatch({
+              items: [{ id: segId, text: chunk.original }],
+              settings: effectiveTranslationSettings,
+              topicTitle: activeSource?.title,
+            });
+            const translated = res[0]?.translatedText || chunk.original;
+            const engineUsed = `${chunk.engineUsed} ＋ ${res[0]?.engineUsed || '翻譯'}`;
+            setEngineBadge(engineUsed);
+            setSegments((prev) =>
+              prev.map((s) =>
+                s.id === segId
+                  ? {
+                      ...s,
+                      translatedText: translated,
+                      engineUsed,
+                      highlights: extractHighlights(
+                        translated,
+                        settings.captionStyle.customKeywords
+                      ),
+                    }
+                  : s
+              )
+            );
+          } finally {
+            setIsTranslating(false);
+          }
+        }
+      };
+
+      const startMicGeminiVad = async (): Promise<boolean> => {
+        if (
+          !effectiveTranslationSettings.geminiApiKey.trim() ||
+          !navigator.mediaDevices?.getUserMedia
+        ) {
+          return false;
+        }
+        try {
+          const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const stopVad = startVadAudioTranslation({
+            stream: micStream,
+            sourceLang: effectiveTranslationSettings.sourceLang,
+            targetLang: effectiveTranslationSettings.targetLang,
+            geminiApiKey: effectiveTranslationSettings.geminiApiKey.trim(),
+            geminiModel: effectiveTranslationSettings.geminiModel,
+            glossary: effectiveTranslationSettings.glossary,
+            onChunk: (c) => void pushLiveChunk(c),
+            onAudioLevel: setAudioLevel,
+            onStatus: (s) => {
+              setEngineBadge(s);
+              showToast(s);
+            },
+            onError: (msg, fatal) => {
+              setAsrFeedback(msg);
+              showToast(msg);
+              if (fatal) {
+                stopAsrRef.current?.();
+                stopAsrRef.current = null;
+                setIsLiveAsrActive(false);
+              }
+            },
+          });
+          stopAsrRef.current = () => {
+            stopVad();
+            micStream.getTracks().forEach((t) => t.stop());
+          };
+          setIsLiveAsrActive(true);
+          return true;
+        } catch {
+          setAsrFeedback('無法取得麥克風權限，請於瀏覽器網址列允許麥克風存取。');
+          return false;
+        }
+      };
+
+      const hasStreamAudio = Boolean(
+        activeSource?.mediaStream && activeSource.mediaStream.getAudioTracks().length > 0
+      );
+
+      // Prefer direct tab/camera audio stream -> Gemini VAD when Gemini key is set
+      if (hasStreamAudio && effectiveTranslationSettings.geminiApiKey.trim()) {
+        stopAsrRef.current = startVadAudioTranslation({
+          stream: activeSource!.mediaStream,
+          sourceLang: effectiveTranslationSettings.sourceLang,
+          targetLang: effectiveTranslationSettings.targetLang,
+          geminiApiKey: effectiveTranslationSettings.geminiApiKey.trim(),
+          geminiModel: effectiveTranslationSettings.geminiModel,
+          glossary: effectiveTranslationSettings.glossary,
+          onChunk: (c) => void pushLiveChunk(c),
+          onAudioLevel: setAudioLevel,
+          onStatus: (s) => {
+            setEngineBadge(s);
+            showToast(s);
+          },
+          onError: (msg, fatal) => {
+            setAsrFeedback(msg);
+            showToast(msg);
+            if (fatal) {
+              stopAsrRef.current?.();
+              stopAsrRef.current = null;
+              setIsLiveAsrActive(false);
+            }
+          },
+        });
+        setIsLiveAsrActive(true);
+        return;
+      }
+
+      // If Gemini key is set on YouTube/local video, Gemini mic VAD works even in browsers that block Google Web Speech
+      if (effectiveTranslationSettings.geminiApiKey.trim()) {
+        const started = await startMicGeminiVad();
+        if (started) return;
+      }
+
+      // Free browser Web Speech API (with live audio level meter + fatal error stop)
+      if (viewport.canWebSpeech) {
+        stopAsrRef.current = startBrowserSpeechRecognition({
+          sourceLang: effectiveTranslationSettings.sourceLang,
+          targetLang: effectiveTranslationSettings.targetLang,
+          onChunk: (c) => void pushLiveChunk(c),
+          onAudioLevel: setAudioLevel,
+          onStatus: (s) => {
+            setEngineBadge(s);
+            showToast(s);
+          },
+          onError: (msg, fatal) => {
+            setAsrFeedback(msg);
+            showToast(msg);
+            if (fatal) {
+              stopAsrRef.current = null;
+              setIsLiveAsrActive(false);
+              setAudioLevel(0);
+              setEngineBadge('語音辨識已停止');
+            }
+          },
+        });
+        setIsLiveAsrActive(true);
+        return;
+      }
+
+      const fallbackMsg =
+        '此瀏覽器不支援內建語音辨識；請改用 Google Chrome／Edge，或於「設定」填入 Gemini API Key，或直接點右側「貼上」YouTube 逐字稿。';
+      setAsrFeedback(fallbackMsg);
+      showToast(fallbackMsg);
+    },
+    [
+      activeSource,
+      settings.captionStyle.customKeywords,
+      settings.translation,
+      showToast,
+      viewport.canWebSpeech,
+    ]
+  );
+
   const handleToggleLiveAsr = useCallback(async () => {
     if (isLiveAsrActive) {
       stopAsrRef.current?.();
       stopAsrRef.current = null;
       setIsLiveAsrActive(false);
+      setAudioLevel(0);
       setInterimText(null);
+      setEngineBadge('輔助字幕待命');
       showToast('已停止即時語音辨識');
       return;
     }
+    await startLiveAsrWithLang();
+  }, [isLiveAsrActive, showToast, startLiveAsrWithLang]);
 
-    liveStartMsRef.current = Date.now();
-
-    const pushLiveChunk = async (chunk: {
-      original: string;
-      translated?: string;
-      isFinal: boolean;
-      engineUsed: string;
-    }) => {
-      if (!chunk.isFinal) {
-        setInterimText(chunk.original);
+  const handlePasteTranscriptText = useCallback(
+    (rawText: string) => {
+      const cues = parseFlexibleTranscriptText(rawText);
+      if (cues.length === 0) {
+        showToast('無法從貼上的文字中解析出有效逐字稿內容');
         return;
       }
-      setInterimText(null);
-      const elapsedLiveSec = (Date.now() - liveStartMsRef.current) / 1000;
-      const nowSec =
-        currentTimeRef.current > 0 ? currentTimeRef.current : elapsedLiveSec;
-      const segId = `live-${Date.now()}`;
-      let translated = chunk.translated;
-      let engineUsed = chunk.engineUsed;
-
-      if (!translated) {
-        const res = await translateCaptionBatch({
-          items: [{ id: segId, text: chunk.original }],
-          settings: settings.translation,
-          topicTitle: activeSource?.title,
-        });
-        translated = res[0]?.translatedText || chunk.original;
-        engineUsed = `${chunk.engineUsed} ＋ ${res[0]?.engineUsed || '翻譯'}`;
-      } else {
-        translated = postProcessTranslation(
-          translated,
-          settings.translation.targetLang
-        );
-      }
-
-      const newSeg: CaptionSegment = {
-        id: segId,
-        startSec: nowSec,
-        endSec: nowSec + 4,
-        originalText: chunk.original,
-        cleanedText: chunk.original,
-        translatedText: translated,
-        targetLang: settings.translation.targetLang,
-        engineUsed,
-        isLive: true,
-        highlights: extractHighlights(
-          translated,
-          settings.captionStyle.customKeywords
-        ),
-      };
-      setEngineBadge(engineUsed);
-      setSegments((prev) => [...prev.slice(-299), newSeg]);
-    };
-
-    const hasStreamAudio = Boolean(
-      activeSource?.mediaStream && activeSource.mediaStream.getAudioTracks().length > 0
-    );
-
-    if (hasStreamAudio && settings.translation.geminiApiKey.trim()) {
-      stopAsrRef.current = startVadAudioTranslation({
-        stream: activeSource!.mediaStream,
-        sourceLang: settings.translation.sourceLang,
-        targetLang: settings.translation.targetLang,
-        geminiApiKey: settings.translation.geminiApiKey.trim(),
-        geminiModel: settings.translation.geminiModel,
-        glossary: settings.translation.glossary,
-        onChunk: (c) => void pushLiveChunk(c),
-        onStatus: (s) => {
-          setEngineBadge(s);
-          showToast(s);
-        },
-        onError: (msg) => showToast(msg),
+      const merged = mergeCaptionCues(cues, {
+        filterFillers: settings.captionStyle.filterFillerWords,
+        customKeywords: settings.captionStyle.customKeywords,
       });
-      setIsLiveAsrActive(true);
-      return;
-    }
-
-    // Free browser Web Speech API fallback (works on Desktop, Android, iOS Safari with mic)
-    if (viewport.canWebSpeech) {
-      stopAsrRef.current = startBrowserSpeechRecognition({
-        sourceLang: settings.translation.sourceLang,
-        targetLang: settings.translation.targetLang,
-        onChunk: (c) => void pushLiveChunk(c),
-        onStatus: (s) => {
-          setEngineBadge(s);
-          showToast(s);
-        },
-        onError: (msg) => showToast(msg),
-      });
-      setIsLiveAsrActive(true);
-      return;
-    }
-
-    // Request mic stream for Gemini VAD if browser speech unsupported
-    if (settings.translation.geminiApiKey.trim() && navigator.mediaDevices?.getUserMedia) {
-      try {
-        const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const stopVad = startVadAudioTranslation({
-          stream: micStream,
-          sourceLang: settings.translation.sourceLang,
-          targetLang: settings.translation.targetLang,
-          geminiApiKey: settings.translation.geminiApiKey.trim(),
-          geminiModel: settings.translation.geminiModel,
-          glossary: settings.translation.glossary,
-          onChunk: (c) => void pushLiveChunk(c),
-          onStatus: (s) => showToast(s),
-          onError: (msg) => showToast(msg),
-        });
-        stopAsrRef.current = () => {
-          stopVad();
-          micStream.getTracks().forEach((t) => t.stop());
-        };
-        setIsLiveAsrActive(true);
-        return;
-      } catch {
-        showToast('無法取得麥克風權限');
-        return;
-      }
-    }
-
-    showToast('請在設定填入 Gemini API Key，或使用支援原生語音辨識的瀏覽器');
-  }, [
-    activeSource,
-    isLiveAsrActive,
-    settings.captionStyle.customKeywords,
-    settings.translation,
-    showToast,
-    viewport.canWebSpeech,
-  ]);
+      setAsrFeedback(null);
+      setSegments(merged);
+      setEngineBadge(`已載入 ${merged.length} 句逐字稿，翻譯中…`);
+      showToast(`已載入 ${merged.length} 句逐字稿，自動精準翻譯並同步時間軸`);
+    },
+    [settings.captionStyle.customKeywords, settings.captionStyle.filterFillerWords, showToast]
+  );
 
   const handleImportSubtitleFile = useCallback(
     async (file: File) => {
@@ -926,6 +1035,8 @@ export function App() {
           interimText={interimText}
           isTranslating={isTranslating}
           isLiveAsrActive={isLiveAsrActive}
+          audioLevel={audioLevel}
+          asrFeedback={asrFeedback}
           engineBadge={engineBadge}
           seekRequest={seekRequest}
           onChangeCrop={setCrop}
@@ -972,6 +1083,15 @@ export function App() {
               },
             });
           }}
+          onChangeSourceLang={(lang) => {
+            void handleUpdateSettings({
+              ...settings,
+              translation: { ...settings.translation, sourceLang: lang },
+            });
+            if (isLiveAsrActive) {
+              void startLiveAsrWithLang(lang);
+            }
+          }}
           onChangeTargetLang={(lang) => {
             void handleUpdateSettings({
               ...settings,
@@ -995,6 +1115,7 @@ export function App() {
             });
           }}
           onToggleLiveAsr={() => void handleToggleLiveAsr()}
+          onPasteTranscriptText={handlePasteTranscriptText}
           onOpenTranscript={() => setTranscriptOpen(true)}
           onSeekTo={handleSeekTo}
           onImportSubtitleFile={handleImportSubtitleFile}

@@ -417,6 +417,14 @@ async function tryBackendProxyTranslate(
       ? settings.openaiModel
       : undefined;
 
+  // On GitHub Pages (*.github.io), no /api backend exists; skip /api/translate to avoid 404 console noise & latency
+  if (
+    typeof window !== 'undefined' &&
+    window.location.hostname.endsWith('.github.io')
+  ) {
+    return { status: 'missing' };
+  }
+
   try {
     const res = await fetchFn('/api/translate', {
       method: 'POST',

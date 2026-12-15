@@ -13,10 +13,14 @@ interface AssistiveCaptionBarProps {
   activeSegment: CaptionSegment | null;
   interimText: string | null;
   styleSettings: CaptionStyleSettings;
+  sourceLang: 'auto' | LanguageCode;
   targetLang: LanguageCode;
   isTranslating: boolean;
   isLiveAsrActive: boolean;
+  audioLevel: number;
+  asrFeedback: string | null;
   engineBadge: string;
+  onChangeSourceLang: (lang: 'auto' | LanguageCode) => void;
   onChangeTargetLang: (lang: LanguageCode) => void;
   onChangeDisplayMode: (mode: CaptionDisplayMode) => void;
   onAdjustFontSize: (delta: number) => void;
@@ -102,10 +106,14 @@ export function AssistiveCaptionBar({
   activeSegment,
   interimText,
   styleSettings,
+  sourceLang,
   targetLang,
   isTranslating,
   isLiveAsrActive,
+  audioLevel,
+  asrFeedback,
   engineBadge,
+  onChangeSourceLang,
   onChangeTargetLang,
   onChangeDisplayMode,
   onAdjustFontSize,
@@ -165,7 +173,7 @@ export function AssistiveCaptionBar({
         <div className="flex min-w-0 items-center gap-1.5">
           {!compact && (
             <span
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-base font-medium ${
+              className={`inline-flex items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1 text-base font-medium ${
                 isLightCaption ? 'bg-slate-200/90' : 'bg-white/10'
               }`}
               style={{ color: palette.secondaryText }}
@@ -176,11 +184,37 @@ export function AssistiveCaptionBar({
                 className="text-[var(--accent-live)]"
               />
               {isLiveAsrActive
-                ? '即時收音翻譯中'
+                ? '收音中'
                 : isTranslating
-                ? '精準翻譯處理中…'
+                ? '精準翻譯中…'
                 : engineBadge || '輔助字幕'}
+              {isLiveAsrActive && (
+                <span
+                  aria-label="收音音量強度"
+                  className="inline-flex h-2.5 w-14 overflow-hidden rounded-full bg-white/15"
+                >
+                  <span
+                    style={{ width: `${Math.max(8, Math.round(audioLevel * 100))}%` }}
+                    className="h-full rounded-full bg-[var(--accent-ok)] transition-all duration-75"
+                  />
+                </span>
+              )}
             </span>
+          )}
+
+          {isLiveAsrActive && (
+            <select
+              aria-label="切換收音辨識原語"
+              value={sourceLang === 'auto' ? 'en' : sourceLang}
+              onChange={(e) => onChangeSourceLang(e.target.value as LanguageCode)}
+              className={`min-h-10 max-w-[155px] truncate rounded-lg border px-2 py-1 text-base font-medium ${ctrlSurfaceClass}`}
+            >
+              {SUPPORTED_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  聽：{l.label}
+                </option>
+              ))}
+            </select>
           )}
 
           <select
@@ -295,10 +329,13 @@ export function AssistiveCaptionBar({
           </>
         ) : (
           <p
-            style={{ color: palette.secondaryText }}
+            style={{ color: asrFeedback ? 'var(--accent-danger)' : palette.secondaryText }}
             className="m-0 py-2 text-base"
           >
-            等待影片字幕或開啟「即時語音辨識」以顯示多國精準字幕…
+            {asrFeedback ||
+              (isLiveAsrActive
+                ? '正在聆聽麥克風語音…（若戴著耳機，請改外放音量或點右側「貼上」YouTube 逐字稿）'
+                : '點擊「語音翻譯」即時收音，或於右側逐字稿「貼上」YouTube 逐字稿／匯入 SRT。')}
           </p>
         )}
       </div>

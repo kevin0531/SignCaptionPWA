@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   exportTranscript,
   formatShortClock,
+  parseFlexibleTranscriptText,
   parseSubtitleFile,
 } from '../src/captions/srtVttParser';
+import { describeSpeechError } from '../src/captions/audioVadStreamer';
 import type { CaptionSegment } from '../src/types';
 
 describe('srtVttParser', () => {
@@ -59,5 +61,36 @@ Sign language matters.
     const txt = exportTranscript(segs, 'txt', 'bilingual');
     expect(txt).toBe('[00:01] 歡迎大家。 / Welcome everyone.');
     expect(formatShortClock(3665)).toBe('1:01:05');
+  });
+
+  it('parses copied YouTube transcript text (both 2-line and inline timestamp formats)', () => {
+    const ytCopied = `0:00
+Welcome to the sign language broadcast.
+0:06
+Today we will cover accessibility tools.
+1:02:10 Thank you for watching.`;
+
+    const cues = parseFlexibleTranscriptText(ytCopied);
+    expect(cues).toHaveLength(3);
+    expect(cues[0].startSec).toBe(0);
+    expect(cues[0].endSec).toBe(6);
+    expect(cues[0].text).toBe('Welcome to the sign language broadcast.');
+    expect(cues[1].startSec).toBe(6);
+    expect(cues[2].startSec).toBe(3730);
+    expect(cues[2].text).toBe('Thank you for watching.');
+  });
+
+  it('classifies fatal vs non-fatal Web Speech errors with actionable zh-TW messages', () => {
+    const netErr = describeSpeechError('network');
+    expect(netErr.fatal).toBe(true);
+    expect(netErr.message).toContain('Gemini API Key');
+
+    const permErr = describeSpeechError('not-allowed');
+    expect(permErr.fatal).toBe(true);
+    expect(permErr.message).toContain('麥克風權限');
+
+    const quiet = describeSpeechError('no-speech');
+    expect(quiet.fatal).toBe(false);
+    expect(quiet.message).toContain('耳機');
   });
 });

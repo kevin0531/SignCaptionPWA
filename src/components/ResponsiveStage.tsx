@@ -52,6 +52,8 @@ interface ResponsiveStageProps {
   interimText: string | null;
   isTranslating: boolean;
   isLiveAsrActive: boolean;
+  audioLevel: number;
+  asrFeedback: string | null;
   engineBadge: string;
   seekRequest: { time: number; seq: number } | null;
   onChangeCrop: (next: NormalizedCropRect) => void;
@@ -64,10 +66,12 @@ interface ResponsiveStageProps {
   onChangePip: (pip: PipPosition) => void;
   onToggleMagnifierVisible: () => void;
   onToggleCaptions: () => void;
+  onChangeSourceLang: (lang: 'auto' | LanguageCode) => void;
   onChangeTargetLang: (lang: LanguageCode) => void;
   onChangeDisplayMode: (mode: CaptionDisplayMode) => void;
   onAdjustFontSize: (delta: number) => void;
   onToggleLiveAsr: () => void;
+  onPasteTranscriptText: (rawText: string) => void;
   onOpenTranscript: () => void;
   onSeekTo: (seconds: number) => void;
   onImportSubtitleFile: (file: File) => Promise<void>;
@@ -99,6 +103,8 @@ export function ResponsiveStage({
   interimText,
   isTranslating,
   isLiveAsrActive,
+  audioLevel,
+  asrFeedback,
   engineBadge,
   seekRequest,
   onChangeCrop,
@@ -111,10 +117,12 @@ export function ResponsiveStage({
   onChangePip,
   onToggleMagnifierVisible,
   onToggleCaptions,
+  onChangeSourceLang,
   onChangeTargetLang,
   onChangeDisplayMode,
   onAdjustFontSize,
   onToggleLiveAsr,
+  onPasteTranscriptText,
   onOpenTranscript,
   onSeekTo,
   onImportSubtitleFile,
@@ -927,8 +935,15 @@ export function ResponsiveStage({
                     activeSegmentId={activeSegment?.id || null}
                     displayMode={settings.captionStyle.displayMode}
                     title={source.title}
+                    sourceLang={settings.translation.sourceLang}
+                    isLiveAsrActive={isLiveAsrActive}
+                    asrFeedback={asrFeedback}
+                    onChangeSourceLang={onChangeSourceLang}
+                    onToggleLiveAsr={onToggleLiveAsr}
+                    onPasteTranscriptText={onPasteTranscriptText}
                     onSeekTo={onSeekTo}
                     onImportSubtitleFile={onImportSubtitleFile}
+                    onOpenSettings={onOpenSettings}
                   />
                 </div>
               </div>
@@ -1064,10 +1079,14 @@ export function ResponsiveStage({
             activeSegment={activeSegment}
             interimText={interimText}
             styleSettings={settings.captionStyle}
+            sourceLang={settings.translation.sourceLang}
             targetLang={settings.translation.targetLang}
             isTranslating={isTranslating}
             isLiveAsrActive={isLiveAsrActive}
+            audioLevel={audioLevel}
+            asrFeedback={asrFeedback}
             engineBadge={engineBadge}
+            onChangeSourceLang={onChangeSourceLang}
             onChangeTargetLang={onChangeTargetLang}
             onChangeDisplayMode={onChangeDisplayMode}
             onAdjustFontSize={onAdjustFontSize}

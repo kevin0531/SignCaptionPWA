@@ -90,6 +90,92 @@ export function parseSubtitleFile(content: string): RawCaptionCue[] {
   return cues;
 }
 
+const LINE_TIMESTAMP_ONLY = /^(\d{1,2}:)?\d{1,2}:\d{2}$/;
+const LINE_TIMESTAMP_PREFIX = /^((?:\d{1,2}:)?\d{1,2}:\d{2})\s+(.+)$/;
+
+/**
+ * Parses SRT, VTT, OR copied YouTube transcript text (both 2-line "0:00\nText"
+ * and 1-line "0:00 Text" formats) into synchronized RawCaptionCue[].
+ */
+export function parseFlexibleTranscriptText(raw: string): RawCaptionCue[] {
+  const trimmed = raw.replace(/^\uFEFF/, '').trim();
+  if (!trimmed) return [];
+
+  // 1. Standard SRT / VTT
+  if (trimmed.includes('-->')) {
+    const standard = parseSubtitleFile(trimmed);
+    if (standard.length > 0) return standard;
+  }
+
+  // 2. Copied YouTube transcript format (e.g. "0:00\nHello\n0:05\nWorld" or "0:00 Hello")
+  const lines = trimmed
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const rawEntries: Array<{ startSec: number; text: string }> = [];
+  let pendingStart: number | null = null;
+  let pendingTextParts: string[] = [];
+
+  const flushEntry = () => {
+    if (pendingStart !== null && pendingTextParts.length > 0) {
+      rawEntries.push({
+        startSec: pendingStart,
+        text: pendingTextParts.join(' ').replace(/\s+/g, ' ').trim(),
+      });
+    }
+    pendingStart = null;
+    pendingTextParts = [];
+  };
+
+  for (const line of lines) {
+    if (LINE_TIMESTAMP_ONLY.test(line)) {
+      flushEntry();
+      pendingStart = parseTimestamp(line);
+      continue;
+    }
+    const inlineMatch = line.match(LINE_TIMESTAMP_PREFIX);
+    if (inlineMatch) {
+      flushEntry();
+      rawEntries.push({
+        startSec: parseTimestamp(inlineMatch[1]),
+        text: inlineMatch[2].trim(),
+      });
+      continue;
+    }
+    if (pendingStart !== null) {
+      pendingTextParts.push(line);
+    }
+  }
+  flushEntry();
+
+  if (rawEntries.length > 0) {
+    return rawEntries.map((entry, idx) => {
+      const nextStart = rawEntries[idx + 1]?.startSec;
+      const endSec =
+        typeof nextStart === 'number' && nextStart > entry.startSec
+          ? Math.min(nextStart, entry.startSec + 10)
+          : entry.startSec + 4;
+      return {
+        id: `yt-paste-${idx + 1}-${Math.round(entry.startSec * 1000)}`,
+        startSec: entry.startSec,
+        endSec,
+        text: entry.text,
+      };
+    });
+  }
+
+  // 3. Plain lines without timestamps -> assign sequential 4-second windows
+  return lines.map((line, idx) => ({
+    id: `plain-${idx + 1}`,
+    startSec: idx * 4,
+    endSec: idx * 4 + 4,
+    text: line,
+  }));
+}
+
 export type ExportFormat = 'srt' | 'vtt' | 'txt';
 export type ExportContentMode = 'bilingual' | 'translated-only' | 'original-only';
 

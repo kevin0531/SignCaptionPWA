@@ -4,7 +4,12 @@ import {
   formatShortClock,
   type ExportFormat,
 } from '../captions/srtVttParser';
-import type { CaptionDisplayMode, CaptionSegment } from '../types';
+import {
+  SUPPORTED_LANGUAGES,
+  type CaptionDisplayMode,
+  type CaptionSegment,
+  type LanguageCode,
+} from '../types';
 import { KubaiIcon } from './KubaiIcon';
 
 interface InlineTranscriptPanelProps {
@@ -12,8 +17,15 @@ interface InlineTranscriptPanelProps {
   activeSegmentId: string | null;
   displayMode: CaptionDisplayMode;
   title: string;
+  sourceLang: 'auto' | LanguageCode;
+  isLiveAsrActive: boolean;
+  asrFeedback: string | null;
+  onChangeSourceLang: (lang: 'auto' | LanguageCode) => void;
+  onToggleLiveAsr: () => void;
+  onPasteTranscriptText: (rawText: string) => void;
   onSeekTo: (seconds: number) => void;
   onImportSubtitleFile: (file: File) => Promise<void>;
+  onOpenSettings: () => void;
 }
 
 /**
@@ -25,11 +37,20 @@ export function InlineTranscriptPanel({
   activeSegmentId,
   displayMode,
   title,
+  sourceLang,
+  isLiveAsrActive,
+  asrFeedback,
+  onChangeSourceLang,
+  onToggleLiveAsr,
+  onPasteTranscriptText,
   onSeekTo,
   onImportSubtitleFile,
+  onOpenSettings,
 }: InlineTranscriptPanelProps) {
   const [query, setQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
+  const [showPasteBox, setShowPasteBox] = useState(false);
+  const [pasteDraft, setPasteDraft] = useState('');
   const subFileRef = useRef<HTMLInputElement | null>(null);
   const activeItemRef = useRef<HTMLButtonElement | null>(null);
 
@@ -46,7 +67,6 @@ export function InlineTranscriptPanel({
     );
   }, [segments, query]);
 
-  // Smoothly keep the currently spoken sentence visible inside the docked pane
   useEffect(() => {
     if (!query && activeItemRef.current) {
       activeItemRef.current.scrollIntoView({
@@ -67,6 +87,27 @@ export function InlineTranscriptPanel({
     a.download = `${safeTitle}.${format}`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  };
+
+  const handleApplyPaste = () => {
+    if (!pasteDraft.trim()) return;
+    onPasteTranscriptText(pasteDraft);
+    setPasteDraft('');
+    setShowPasteBox(false);
+  };
+
+  const handleQuickClipboardPaste = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text.trim()) {
+        onPasteTranscriptText(text);
+        setShowPasteBox(false);
+        return;
+      }
+    } catch {
+      // Fallback to manual paste textarea if clipboard permission blocked
+    }
+    setShowPasteBox(true);
   };
 
   return (
@@ -100,6 +141,20 @@ export function InlineTranscriptPanel({
           />
           <button
             type="button"
+            onClick={() => setShowPasteBox((v) => !v)}
+            title="貼上 YouTube 逐字稿文字"
+            aria-label="貼上逐字稿"
+            className={`inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-base font-medium ${
+              showPasteBox
+                ? 'border-[var(--accent-lens)] bg-[var(--accent-lens)]/15 text-[var(--accent-lens)]'
+                : 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] hover:border-[var(--accent-lens)]'
+            }`}
+          >
+            <KubaiIcon name="clipboard-paste" size={16} />
+            貼上
+          </button>
+          <button
+            type="button"
             onClick={() => setShowSearch((v) => !v)}
             aria-label="搜尋逐字稿"
             className={`inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border ${
@@ -131,6 +186,39 @@ export function InlineTranscriptPanel({
         </div>
       </div>
 
+      {/* Inline Paste YouTube Transcript Drawer */}
+      {showPasteBox && (
+        <div className="shrink-0 space-y-2 border-b border-[var(--border-subtle)] bg-[var(--bg-well)] p-3">
+          <p className="m-0 text-base text-[var(--ink-secondary)]">
+            直接貼上 YouTube「顯示逐字稿」複製的文字（含 `0:00` 時間軸）或 SRT 內容，自動對時並翻譯：
+          </p>
+          <textarea
+            rows={4}
+            value={pasteDraft}
+            onChange={(e) => setPasteDraft(e.target.value)}
+            placeholder={'0:00\nWelcome everyone...\n0:05\nToday we will talk about...'}
+            className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2.5 text-base text-[var(--ink-primary)]"
+          />
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowPasteBox(false)}
+              className="min-h-10 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-base"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={handleApplyPaste}
+              disabled={!pasteDraft.trim()}
+              className="min-h-10 rounded-lg bg-[var(--accent-lens)] px-4 py-1.5 text-base font-bold text-[var(--accent-lens-ink)] disabled:opacity-40"
+            >
+              載入並翻譯
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Collapsible search input */}
       {showSearch && (
         <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-well)] px-3 py-2">
@@ -144,14 +232,89 @@ export function InlineTranscriptPanel({
         </div>
       )}
 
-      {/* Scrollable synced transcript list */}
+      {/* Actionable ASR feedback notice (visible immediately if mic fails or browser blocks Web Speech) */}
+      {asrFeedback && (
+        <div
+          role="alert"
+          className="shrink-0 border-b border-[var(--accent-danger)]/40 bg-[var(--accent-danger)]/10 px-3 py-2.5 text-base text-[var(--ink-primary)]"
+        >
+          <p className="m-0 leading-snug">{asrFeedback}</p>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="mt-1.5 text-base font-semibold text-[var(--accent-lens)] underline underline-offset-4"
+          >
+            前往「設定」填入免費 Gemini API Key
+          </button>
+        </div>
+      )}
+
+      {/* Scrollable synced transcript list OR actionable empty guide */}
       <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--bg-well)] p-2.5">
         {filtered.length === 0 ? (
-          <p className="m-0 p-4 text-center text-base text-[var(--ink-secondary)]">
-            {segments.length === 0
-              ? '尚無逐字稿，可播放含字幕影片、匯入 SRT／VTT，或啟動即時語音辨識。'
-              : '找不到符合此關鍵字的逐字稿內容。'}
-          </p>
+          segments.length === 0 ? (
+            <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 text-base">
+              <p className="m-0 font-semibold text-[var(--ink-primary)]">
+                開始產生即時逐字稿與翻譯
+              </p>
+              <p className="m-0 text-[var(--ink-secondary)]">
+                純靜態網頁無法自動抓 YouTube 原生字幕，請任選一種方式：
+              </p>
+
+              {/* Inline speech recognition language picker + start button */}
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="選擇語音辨識收音語系"
+                  value={sourceLang === 'auto' ? 'en' : sourceLang}
+                  onChange={(e) =>
+                    onChangeSourceLang(e.target.value as LanguageCode)
+                  }
+                  className="min-h-10 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-well)] px-2.5 py-1 text-base"
+                >
+                  {SUPPORTED_LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      影片語音：{l.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={onToggleLiveAsr}
+                  className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-base font-semibold ${
+                    isLiveAsrActive
+                      ? 'bg-[var(--accent-live)] text-[#131417]'
+                      : 'bg-[var(--accent-lens)] text-[var(--accent-lens-ink)]'
+                  }`}
+                >
+                  <KubaiIcon name={isLiveAsrActive ? 'mic' : 'audio-waveform'} size={18} />
+                  {isLiveAsrActive ? '收音辨識中…' : '啟動麥克風收音'}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-2.5">
+                <button
+                  type="button"
+                  onClick={() => void handleQuickClipboardPaste()}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-base font-medium hover:border-[var(--accent-lens)]"
+                >
+                  <KubaiIcon name="clipboard-paste" size={18} />
+                  貼上 YouTube 逐字稿
+                </button>
+                <button
+                  type="button"
+                  onClick={() => subFileRef.current?.click()}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-base font-medium hover:border-[var(--accent-lens)]"
+                >
+                  <KubaiIcon name="upload" size={18} />
+                  匯入 SRT／VTT
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="m-0 p-4 text-center text-base text-[var(--ink-secondary)]">
+              找不到符合此關鍵字的逐字稿內容。
+            </p>
+          )
         ) : (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {filtered.map((seg) => {
