@@ -84,7 +84,7 @@ export function describeSpeechError(code: string): { message: string; fatal: boo
     case 'no-speech':
       return {
         message:
-          '未偵測到麥克風人聲（若您戴著耳機，麥克風聽不到 YouTube 聲音；請改為外放，或點擊「貼上逐字稿」）。',
+          '未偵測到麥克風人聲（若您戴著耳機，請改點「直接抓分頁聲音翻譯」或將影片改為外放）。',
         fatal: false,
       };
     default:
@@ -339,8 +339,21 @@ export function startVadAudioTranslation(options: LiveAsrOptions): () => void {
   let running = true;
   let cycleTimer: number | null = null;
   let activeRecorder: MediaRecorder | null = null;
-  const CHUNK_MS = 3500;
+  const recentContext: Array<{ original: string; translated: string }> = [];
+  const CHUNK_MS = 3800;
   const VAD_THRESHOLD = 0.01;
+
+  const targetLangInfo = SUPPORTED_LANGUAGES.find((l) => l.code === options.targetLang);
+  const targetLangDesc =
+    options.targetLang === 'zh-TW'
+      ? '繁體中文（台灣慣用語、自然全形標點、禁用簡體字）'
+      : targetLangInfo
+      ? `${targetLangInfo.label} (${targetLangInfo.nativeLabel})`
+      : options.targetLang;
+  const sourceLangInfo =
+    options.sourceLang !== 'auto'
+      ? SUPPORTED_LANGUAGES.find((l) => l.code === options.sourceLang)
+      : undefined;
 
   const sendAudioChunk = async (blob: Blob) => {
     if (blob.size < 1200) return;
@@ -386,12 +399,23 @@ export function startVadAudioTranslation(options: LiveAsrOptions): () => void {
       if (!result && options.geminiApiKey && isValidModelIdentifier(model)) {
         const glossaryLines = (options.glossary || [])
           .slice(0, 60)
-          .map((g) => `- ${g.source} => ${g.target}`)
+          .filter((g) => g.source.trim() && g.target.trim())
+          .map((g) => `- "${g.source}" => "${g.target}"`)
+          .join('\n');
+        const historyLines = recentContext
+          .slice(-3)
+          .map((h) => `原文: ${h.original} / 譯文: ${h.translated}`)
           .join('\n');
         const prompt = [
-          `請精準聽寫此段語音並翻譯為目標語言 (${options.targetLang})。`,
-          glossaryLines ? `專有名詞：\n${glossaryLines}` : '',
-          `若為靜音或雜音請回傳 {"original":"","translated":""}。僅回傳純 JSON 物件 {"original":"...","translated":"..."}。`,
+          `你是專業無障礙同步口譯與即時字幕員。請精準聽寫音訊中的清晰人聲，並將語意自然準確地翻譯為：${targetLangDesc}。`,
+          sourceLangInfo
+            ? `預期來源語音語言：${sourceLangInfo.label} (${sourceLangInfo.nativeLabel})。`
+            : '來源語言為自動偵測。',
+          glossaryLines ? `必須嚴格遵守的專有名詞：\n${glossaryLines}` : '',
+          historyLines
+            ? `前幾句對話語境（僅供保持專有名詞與指代一致，切勿重複輸出前文）：\n${historyLines}`
+            : '',
+          '防幻覺與精準規範：若音訊僅為靜音、背景音樂、掌聲或環境雜音，請務必回傳 {"original":"","translated":""}，絕不可臆測或輸出「謝謝觀看」「請訂閱」等幻覺文字。中英數間保留半形空格。僅回傳純 JSON 物件 {"original":"...","translated":"..."}。',
         ]
           .filter(Boolean)
           .join('\n');
@@ -446,9 +470,14 @@ export function startVadAudioTranslation(options: LiveAsrOptions): () => void {
       }
 
       if (result && (result.original || result.translated)) {
+        const finalOriginal = (result.original || result.translated || '').trim();
+        const finalTranslated = (result.translated || result.original || '').trim();
+        recentContext.push({ original: finalOriginal, translated: finalTranslated });
+        if (recentContext.length > 5) recentContext.shift();
+
         options.onChunk({
-          original: result.original || result.translated || '',
-          translated: result.translated || result.original || '',
+          original: finalOriginal,
+          translated: finalTranslated,
           isFinal: true,
           engineUsed: result.engineUsed || 'Gemini 音訊直譯',
         });

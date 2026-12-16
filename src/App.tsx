@@ -12,7 +12,6 @@ import {
   type LayoutMode,
   type NormalizedCropRect,
   type PipPosition,
-  type TranscriptSession,
 } from './types';
 import {
   fetchYoutubeCaptionsIfAvailable,
@@ -23,7 +22,6 @@ import {
   deleteChannelPreset,
   getChannelPreset,
   listChannelPresets,
-  listTranscriptSessions,
   loadAppSettings,
   saveAppSettings,
   saveChannelPreset,
@@ -35,10 +33,6 @@ import {
   mergeCaptionCues,
   postProcessTranslation,
 } from './captions/sentenceMerger';
-import {
-  parseFlexibleTranscriptText,
-  parseSubtitleFile,
-} from './captions/srtVttParser';
 import {
   startBrowserSpeechRecognition,
   startVadAudioTranslation,
@@ -55,7 +49,6 @@ import {
 } from './engines/demoBroadcastStream';
 import { useViewportMode } from './hooks/useViewportMode';
 import { useWakeLock } from './hooks/useWakeLock';
-import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { SourceSelector } from './components/SourceSelector';
 import { ResponsiveStage } from './components/ResponsiveStage';
 import { TranscriptDrawer } from './components/TranscriptDrawer';
@@ -72,7 +65,6 @@ export function App() {
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [presets, setPresets] = useState<ChannelPreset[]>([]);
-  const [recentSessions, setRecentSessions] = useState<TranscriptSession[]>([]);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(
     null
   );
@@ -120,6 +112,7 @@ export function App() {
   const toastTimerRef = useRef<number | null>(null);
   const currentTimeRef = useRef<number>(0);
   const liveStartMsRef = useRef<number>(0);
+  const liveContextRef = useRef<ContextPair[]>([]);
   currentTimeRef.current = currentTimeSec;
 
   const showToast = useCallback((msg: string) => {
@@ -151,14 +144,12 @@ export function App() {
   // Initial load from IndexedDB + PWA install event + Web Share Target URL handling
   useEffect(() => {
     const boot = async () => {
-      const [loadedSettings, loadedPresets, loadedSessions] = await Promise.all([
+      const [loadedSettings, loadedPresets] = await Promise.all([
         loadAppSettings(),
         listChannelPresets(),
-        listTranscriptSessions(),
       ]);
       setSettings(loadedSettings);
       setPresets(loadedPresets);
-      setRecentSessions(loadedSessions);
 
       // Android Web Share Target (?share_url=... or ?share_text=...)
       const params = new URLSearchParams(window.location.search);
@@ -255,6 +246,7 @@ export function App() {
     setAsrFeedback(null);
     setInterimText(null);
     translatingIdsRef.current.clear();
+    liveContextRef.current = [];
 
     if (demoCtrlRef.current) {
       demoCtrlRef.current.destroy();
@@ -403,8 +395,6 @@ export function App() {
         segments,
         createdAt: Date.now(),
         updatedAt: Date.now(),
-      }).then(async () => {
-        setRecentSessions(await listTranscriptSessions());
       });
     }, 2500);
     return () => window.clearTimeout(timer);
@@ -453,12 +443,12 @@ export function App() {
             setEngineBadge(`已載入字幕 (${capData.selectedLang || 'CC'})`);
             showToast(`已載入並重組 ${merged.length} 句上下文字幕，將自動精準翻譯`);
           } else {
-            setEngineBadge('此影片無 CC，可抓分頁聲音或貼上逐字稿');
-            showToast('此影片未提供原生字幕，可點擊「抓分頁聲音翻譯」或右側「貼上逐字稿」');
+            setEngineBadge('此影片無 CC，請開啟分頁聲音或麥克風翻譯');
+            showToast('此影片未提供原生字幕，請點擊「直接抓分頁聲音翻譯」或「語音翻譯」');
           }
         } else {
-          setEngineBadge('可點「抓分頁聲音」或右側「貼上逐字稿」');
-          showToast('已載入 YouTube 影片；可點右側「抓分頁聲音翻譯」或貼上 YouTube 逐字稿');
+          setEngineBadge('請點擊「直接抓分頁聲音」或「語音翻譯」');
+          showToast('已載入 YouTube 影片；請點擊右側「直接抓分頁聲音翻譯」或麥克風收音');
         }
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : '無法開啟此連結');
@@ -517,7 +507,7 @@ export function App() {
       setActiveSource(nextSource);
       setSegments([]);
       setCurrentTimeSec(0);
-      setEngineBadge('本機影片（可匯入 SRT 或開啟語音辨識）');
+      setEngineBadge('本機影片（請開啟即時語音翻譯）');
       await applyChannelPresetOrDefault(nextSource);
     },
     [applyChannelPresetOrDefault, cleanupActiveSession]
@@ -677,15 +667,25 @@ export function App() {
       setEngineBadge(chunk.engineUsed);
       setSegments((prev) => [...prev.slice(-299), baseSeg]);
 
-      if (!immediateTranslated) {
+      if (immediateTranslated) {
+        liveContextRef.current = [
+          ...liveContextRef.current.slice(-3),
+          { original: chunk.original, translated: immediateTranslated },
+        ];
+      } else {
         setIsTranslating(true);
         try {
           const res = await translateCaptionBatch({
             items: [{ id: segId, text: chunk.original }],
             settings: effectiveTranslationSettings,
+            contextHistory: liveContextRef.current.slice(-4),
             topicTitle: activeSource?.title,
           });
           const translated = res[0]?.translatedText || chunk.original;
+          liveContextRef.current = [
+            ...liveContextRef.current.slice(-3),
+            { original: chunk.original, translated },
+          ];
           const engineUsed = `${chunk.engineUsed} ＋ ${res[0]?.engineUsed || '翻譯'}`;
           setEngineBadge(engineUsed);
           setSegments((prev) =>
@@ -841,7 +841,7 @@ export function App() {
       }
 
       const fallbackMsg =
-        '此瀏覽器不支援內建語音辨識；請改用 Google Chrome／Edge，或於「設定」填入 Gemini API Key，或直接點右側「貼上」YouTube 逐字稿。';
+        '此瀏覽器不支援內建語音辨識；請改用 Google Chrome／Edge，或於「設定」填入 Gemini API Key。';
       setAsrFeedback(fallbackMsg);
       showToast(fallbackMsg);
     },
@@ -868,7 +868,7 @@ export function App() {
 
     if (!navigator.mediaDevices?.getDisplayMedia) {
       const msg =
-        '此裝置或瀏覽器不支援分頁音訊擷取；請改用桌機 Chrome／Edge，或點擊「貼上逐字稿」。';
+        '此裝置或瀏覽器不支援分頁音訊擷取；請改用桌機 Chrome／Edge 或點擊「啟動麥克風收音」。';
       setAsrFeedback(msg);
       showToast(msg);
       return;
@@ -967,48 +967,6 @@ export function App() {
     await startLiveAsrWithLang();
   }, [isLiveAsrActive, showToast, startLiveAsrWithLang]);
 
-  const handlePasteTranscriptText = useCallback(
-    (rawText: string) => {
-      const cues = parseFlexibleTranscriptText(rawText);
-      if (cues.length === 0) {
-        showToast('無法從貼上的文字中解析出有效逐字稿內容');
-        return;
-      }
-      const merged = mergeCaptionCues(cues, {
-        filterFillers: settings.captionStyle.filterFillerWords,
-        customKeywords: settings.captionStyle.customKeywords,
-      });
-      setAsrFeedback(null);
-      setSegments(merged);
-      setEngineBadge(`已載入 ${merged.length} 句逐字稿，翻譯中…`);
-      showToast(`已載入 ${merged.length} 句逐字稿，自動精準翻譯並同步時間軸`);
-    },
-    [settings.captionStyle.customKeywords, settings.captionStyle.filterFillerWords, showToast]
-  );
-
-  const handleImportSubtitleFile = useCallback(
-    async (file: File) => {
-      if (file.size > 5 * 1024 * 1024) {
-        showToast('字幕檔案超過 5 MB 上限，請選擇標準 .srt 或 .vtt 檔案');
-        return;
-      }
-      const text = await file.text();
-      const rawCues = parseSubtitleFile(text);
-      if (rawCues.length === 0) {
-        showToast('無法從檔案中解析出有效字幕段落（支援 .srt / .vtt）');
-        return;
-      }
-      const merged = mergeCaptionCues(rawCues, {
-        filterFillers: settings.captionStyle.filterFillerWords,
-        customKeywords: settings.captionStyle.customKeywords,
-      });
-      setSegments(merged);
-      setEngineBadge(`已匯入 ${file.name}`);
-      showToast(`已匯入並重組 ${merged.length} 句字幕，開始精準多國翻譯`);
-    },
-    [settings.captionStyle.customKeywords, settings.captionStyle.filterFillerWords, showToast]
-  );
-
   const handleSeekTo = useCallback(
     (seconds: number) => {
       if (activeSource?.type === 'demo' && demoCtrlRef.current) {
@@ -1033,38 +991,6 @@ export function App() {
     }
     return findActiveSegment(segments, currentTimeSec);
   }, [activeSource?.type, currentTimeSec, isLiveAsrActive, segments]);
-
-  // Global keyboard shortcuts while viewing
-  useKeyboardShortcuts({
-    enabled: Boolean(activeSource) && !settingsOpen,
-    onToggleMagnifierOverlay: () => setMagnifierVisible((v) => !v),
-    onToggleCaptions: () => {
-      void handleUpdateSettings({
-        ...settings,
-        captionStyle: {
-          ...settings.captionStyle,
-          enabled: !settings.captionStyle.enabled,
-        },
-      });
-    },
-    onToggleCropMode: () => setIsCropping((v) => !v),
-    onToggleTranscript: () => setTranscriptOpen((v) => !v),
-    onToggleFullscreen: () => {
-      if (document.fullscreenElement) {
-        void document.exitFullscreen().catch(() => {});
-      } else {
-        void document.documentElement.requestFullscreen?.().catch(() => {});
-      }
-    },
-    onTogglePlayPause:
-      activeSource?.type === 'demo'
-        ? () => {
-            const next = !demoPlaying;
-            demoCtrlRef.current?.setPlaying(next);
-            setDemoPlaying(next);
-          }
-        : undefined,
-  });
 
   const handleInstallPwa = async () => {
     if (!installPrompt) return;
@@ -1098,11 +1024,23 @@ export function App() {
             const nextTheme = settings.uiTheme === 'light' ? 'dark' : 'light';
             void handleUpdateSettings({ ...settings, uiTheme: nextTheme });
           }}
-          targetLang={settings.translation.targetLang}
+          translationSettings={settings.translation}
           onChangeTargetLang={(lang) => {
             void handleUpdateSettings({
               ...settings,
               translation: { ...settings.translation, targetLang: lang },
+            });
+          }}
+          onChangeEngineMode={(mode) => {
+            void handleUpdateSettings({
+              ...settings,
+              translation: { ...settings.translation, engineMode: mode },
+            });
+          }}
+          onUpdateTranslationPatch={(patch) => {
+            void handleUpdateSettings({
+              ...settings,
+              translation: { ...settings.translation, ...patch },
             });
           }}
           onOpenYoutube={handleOpenYoutube}
@@ -1125,7 +1063,6 @@ export function App() {
               showToast('已移除該頻道記憶');
             });
           }}
-          recentSessions={recentSessions}
           onOpenSettings={() => setSettingsOpen(true)}
           canInstallPwa={Boolean(installPrompt)}
           onInstallPwa={() => void handleInstallPwa()}
@@ -1232,10 +1169,8 @@ export function App() {
           }}
           onToggleLiveAsr={() => void handleToggleLiveAsr()}
           onStartTabAudioAsr={() => void handleStartTabAudioAsr()}
-          onPasteTranscriptText={handlePasteTranscriptText}
           onOpenTranscript={() => setTranscriptOpen(true)}
           onSeekTo={handleSeekTo}
-          onImportSubtitleFile={handleImportSubtitleFile}
           onOpenSettings={() => setSettingsOpen(true)}
           onBackHome={() => {
             cleanupActiveSession();
@@ -1269,9 +1204,14 @@ export function App() {
         segments={segments}
         activeSegmentId={activeSegment?.id || null}
         title={activeSource?.title || 'transcript'}
+        onChangeDisplayMode={(mode: CaptionDisplayMode) => {
+          void handleUpdateSettings({
+            ...settings,
+            captionStyle: { ...settings.captionStyle, displayMode: mode },
+          });
+        }}
         onClose={() => setTranscriptOpen(false)}
         onSeekTo={handleSeekTo}
-        onImportSubtitleFile={handleImportSubtitleFile}
       />
 
       <SettingsDialog

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   exportTranscript,
   formatShortClock,
@@ -14,9 +14,9 @@ interface TranscriptDrawerProps {
   segments: CaptionSegment[];
   activeSegmentId: string | null;
   title: string;
+  onChangeDisplayMode: (mode: CaptionDisplayMode) => void;
   onClose: () => void;
   onSeekTo: (seconds: number) => void;
-  onImportSubtitleFile: (file: File) => Promise<void>;
 }
 
 export function TranscriptDrawer({
@@ -26,13 +26,14 @@ export function TranscriptDrawer({
   segments,
   activeSegmentId,
   title,
+  onChangeDisplayMode,
   onClose,
   onSeekTo,
-  onImportSubtitleFile,
 }: TranscriptDrawerProps) {
   const [query, setQuery] = useState('');
   const [copiedNotice, setCopiedNotice] = useState(false);
-  const subFileRef = useRef<HTMLInputElement | null>(null);
+
+  const isBilingual = displayMode === 'bilingual';
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -78,33 +79,65 @@ export function TranscriptDrawer({
     <>
       <div
         onClick={onClose}
-        className="fixed inset-0 z-40 bg-black/55"
+        className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px]"
         aria-hidden="true"
       />
       <aside
         role="dialog"
-        aria-label="雙語即時逐字稿面板"
+        aria-label="即時逐字稿面板"
         className={containerClass}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-3.5">
-          <div className="flex items-center gap-2">
+        {/* Header with integrated Bilingual Switch */}
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3.5">
+          <div className="flex min-w-0 items-center gap-2">
             <KubaiIcon name="subtitles" size={22} className="text-[var(--accent-live)]" />
-            <h2 className="text-lg font-bold">
-              {displayMode === 'bilingual' ? '雙語逐字稿' : '即時逐字稿'}（{segments.length} 句）
+            <h2 className="m-0 truncate text-lg font-bold">
+              逐字稿（{segments.length}）
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="關閉逐字稿面板"
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)]"
-          >
-            <KubaiIcon name="x" size={20} />
-          </button>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isBilingual}
+              aria-label="雙語對照顯示開關"
+              onClick={() =>
+                onChangeDisplayMode(isBilingual ? 'translated-only' : 'bilingual')
+              }
+              className={`inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg border px-3 py-1 text-base font-medium transition-colors ${
+                isBilingual
+                  ? 'border-[var(--accent-live)] bg-[var(--accent-live)]/14 text-[var(--accent-live)]'
+                  : 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)]'
+              }`}
+            >
+              <span>雙語</span>
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                  isBilingual ? 'bg-[var(--accent-live)]' : 'bg-[var(--ink-secondary)]/45'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+                    isBilingual ? 'translate-x-4.5' : 'translate-x-1'
+                  }`}
+                />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="關閉逐字稿面板"
+              className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)]"
+            >
+              <KubaiIcon name="x" size={20} />
+            </button>
+          </div>
         </div>
 
-        {/* Search + Import + Export Bar */}
+        {/* Search + Export Bar */}
         <div className="flex flex-col gap-2.5 border-b border-[var(--border-subtle)] p-4">
           <div className="relative flex items-center">
             <KubaiIcon
@@ -122,24 +155,6 @@ export function TranscriptDrawer({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={subFileRef}
-              type="file"
-              accept=".srt,.vtt,text/vtt,text/plain"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void onImportSubtitleFile(file);
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => subFileRef.current?.click()}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-base hover:border-[var(--accent-lens)]"
-            >
-              <KubaiIcon name="upload" size={18} />
-              匯入 SRT／VTT
-            </button>
             <button
               type="button"
               disabled={segments.length === 0}
@@ -147,7 +162,7 @@ export function TranscriptDrawer({
               className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-base disabled:opacity-40"
             >
               <KubaiIcon name="download" size={18} />
-              SRT
+              匯出 SRT
             </button>
             <button
               type="button"
@@ -170,11 +185,11 @@ export function TranscriptDrawer({
         </div>
 
         {/* Scrollable cue list */}
-        <div className="flex-1 overflow-y-auto p-3">
+        <div className="flex-1 overflow-y-auto bg-[var(--bg-well)] p-3">
           {filtered.length === 0 ? (
             <p className="p-6 text-center text-base text-[var(--ink-secondary)]">
               {segments.length === 0
-                ? '目前尚無字幕內容，可匯入 .srt / .vtt 或啟動即時語音辨識。'
+                ? '目前尚無逐字稿內容，請啟動即時語音翻譯或分頁聲音翻譯。'
                 : '找不到符合此關鍵字的句子。'}
             </p>
           ) : (
@@ -189,11 +204,11 @@ export function TranscriptDrawer({
                       className={`w-full rounded-xl border p-3.5 text-left transition-colors ${
                         isActive
                           ? 'border-[var(--accent-lens)] bg-[var(--accent-lens)]/12'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-well)] hover:border-[var(--border-strong)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
                       }`}
                     >
                       <div className="mb-1 flex items-center justify-between gap-2">
-                        <span className="font-mono-num text-base font-medium text-[var(--accent-lens)]">
+                        <span className="font-mono-num text-base font-semibold text-[var(--accent-lens)]">
                           {formatShortClock(seg.startSec)}
                         </span>
                         {seg.engineUsed && (
@@ -202,15 +217,15 @@ export function TranscriptDrawer({
                           </span>
                         )}
                       </div>
-                      <p className="m-0 text-base font-semibold text-[var(--ink-primary)]">
+                      <p className="m-0 text-base font-semibold leading-relaxed text-[var(--ink-primary)]">
                         {displayMode === 'original-only'
                           ? seg.cleanedText
                           : seg.translatedText || seg.cleanedText}
                       </p>
-                      {displayMode === 'bilingual' &&
+                      {isBilingual &&
                         seg.translatedText &&
                         seg.translatedText !== seg.cleanedText && (
-                          <p className="mt-1 text-base text-[var(--ink-secondary)]">
+                          <p className="mt-1 border-t border-[var(--border-subtle)] pt-1 text-base text-[var(--ink-secondary)]">
                             {seg.cleanedText}
                           </p>
                         )}

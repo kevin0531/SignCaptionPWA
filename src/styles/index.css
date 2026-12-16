@@ -17,6 +17,8 @@
   --accent-live: #4cc2ff;
   --accent-danger: #f87171;
   --accent-ok: #34d399;
+  --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.28);
+  --shadow-soft: 0 4px 14px rgba(0, 0, 0, 0.2);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -41,6 +43,8 @@
   --accent-live: #0f766e;
   --accent-danger: #b91c1c;
   --accent-ok: #15803d;
+  --shadow-card: 0 12px 32px rgba(45, 37, 30, 0.07);
+  --shadow-soft: 0 4px 12px rgba(45, 37, 30, 0.04);
   color-scheme: light;
 }
 

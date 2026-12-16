@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import {
   SUPPORTED_LANGUAGES,
-  type CaptionDisplayMode,
   type CaptionSegment,
   type CaptionStyleSettings,
   type CaptionTheme,
@@ -23,7 +22,6 @@ interface AssistiveCaptionBarProps {
   engineBadge: string;
   onChangeSourceLang: (lang: 'auto' | LanguageCode) => void;
   onChangeTargetLang: (lang: LanguageCode) => void;
-  onChangeDisplayMode: (mode: CaptionDisplayMode) => void;
   onAdjustFontSize: (delta: number) => void;
   onOpenTranscript: () => void;
   hideTranscriptButton?: boolean;
@@ -117,7 +115,6 @@ export function AssistiveCaptionBar({
   engineBadge,
   onChangeSourceLang,
   onChangeTargetLang,
-  onChangeDisplayMode,
   onAdjustFontSize,
   onOpenTranscript,
   hideTranscriptButton = false,
@@ -143,12 +140,6 @@ export function AssistiveCaptionBar({
     styleSettings.displayMode === 'original-only'
       ? originalLine || interimText || ''
       : translatedLine;
-
-  const isBilingual = styleSettings.displayMode === 'bilingual';
-
-  const handleToggleBilingual = () => {
-    onChangeDisplayMode(isBilingual ? 'translated-only' : 'bilingual');
-  };
 
   const isLightCaption = styleSettings.theme === 'soft-light';
   const ctrlSurfaceClass = isLightCaption
@@ -234,35 +225,6 @@ export function AssistiveCaptionBar({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {/* Bilingual Translation Toggle Switch (Default OFF = Single Traditional Chinese Translation) */}
-          <button
-            type="button"
-            role="switch"
-            aria-checked={isBilingual}
-            aria-label="雙語對照翻譯開關"
-            onClick={handleToggleBilingual}
-            className={`inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg border px-2.5 py-1 text-base font-medium transition-colors ${
-              isBilingual
-                ? isLightCaption
-                  ? 'border-sky-700 bg-sky-100 text-slate-900'
-                  : 'border-[var(--accent-live)] bg-[var(--accent-live)]/20 text-white'
-                : ctrlSurfaceClass
-            }`}
-          >
-            <span>雙語</span>
-            <span
-              aria-hidden="true"
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                isBilingual ? 'bg-[var(--accent-live)]' : 'bg-slate-500'
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
-                  isBilingual ? 'translate-x-6' : 'translate-x-1'
-                }`}
-              />
-            </span>
-          </button>
           <button
             type="button"
             aria-label="縮小字幕字體"
@@ -336,10 +298,10 @@ export function AssistiveCaptionBar({
           >
             {asrFeedback ||
               (isLiveAsrActive
-                ? '正在即時聆聽音訊…（若戴著耳機，可改點右側「抓分頁聲音翻譯」或貼上逐字稿）'
+                ? '正在即時聆聽音訊…（若戴著耳機，建議點右側「直接抓分頁聲音翻譯」）'
                 : totalSegments > 0
                 ? `已載入 ${totalSegments} 句逐字稿（播放影片或點擊右側逐字稿立即同步）`
-                : '點擊「語音翻譯」即時收音，或於右側逐字稿「直接抓分頁聲音」／「貼上逐字稿」。')}
+                : '點擊「語音翻譯」或右側「直接抓分頁聲音翻譯」即可開始即時精準字幕。')}
           </p>
         )}
       </div>

@@ -513,27 +513,6 @@ export function SettingsDialog({
                   ))}
                 </ul>
               )}
-
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-well)] p-4 text-base">
-                <p className="mb-2 font-semibold">桌機鍵盤快捷鍵</p>
-                <ul className="m-0 space-y-1 pl-5 text-[var(--ink-secondary)]">
-                  <li>
-                    <strong className="text-[var(--ink-primary)]">Alt + Shift + M</strong>（Mac 為 Option + Shift + M）：快速切換手語放大顯示
-                  </li>
-                  <li>
-                    <strong className="text-[var(--ink-primary)]">S</strong>：重新框選手語翻譯員區域
-                  </li>
-                  <li>
-                    <strong className="text-[var(--ink-primary)]">C</strong>：開啟／關閉輔助字幕
-                  </li>
-                  <li>
-                    <strong className="text-[var(--ink-primary)]">T</strong>：開啟／關閉雙語逐字稿面板
-                  </li>
-                  <li>
-                    <strong className="text-[var(--ink-primary)]">F</strong>：切換全螢幕觀看
-                  </li>
-                </ul>
-              </div>
             </div>
           )}
         </div>

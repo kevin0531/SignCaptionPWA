@@ -157,30 +157,40 @@ describe('Security hardening & static GitHub Pages compatibility', () => {
     expect(calledHeaders['x-goog-api-key']).toBe('AIzaDirectTest');
   });
 
-  it('falls back to MyMemory CORS translation on static host when no API key is set', async () => {
+  it('translates accurately via Google GTX CORS fallback with sl=auto & glossary enforcement on static host', async () => {
     const mockFetch = vi
       .fn()
       .mockResolvedValueOnce(new Response('Not Found', { status: 404 }))
       .mockResolvedValueOnce(
         new Response(
-          JSON.stringify({
-            responseData: { translatedText: '你好世界' },
-          }),
+          JSON.stringify([
+            [
+              ['歡迎來到人工智慧手語轉播，請開啟 SignCaption。', 'Welcome to AI sign broadcast, open SignCaption.'],
+            ],
+            null,
+            'en',
+          ]),
           { status: 200, headers: { 'content-type': 'application/json' } }
         )
       );
 
     const out = await translateCaptionBatch({
-      items: [{ id: 'f1', text: 'Hello world' }],
+      items: [{ id: 'f1', text: 'Welcome to AI sign broadcast, open SignCaption.' }],
       settings: {
         ...DEFAULT_APP_SETTINGS.translation,
         engineMode: 'free-fallback',
+        sourceLang: 'auto',
         targetLang: 'zh-TW',
+        glossary: [{ id: 'g1', source: 'SignCaption', target: '手語放大字幕通' }],
       },
       fetchFn: mockFetch as unknown as typeof fetch,
     });
 
-    expect(out[0].translatedText).toBe('你好世界');
-    expect(out[0].engineUsed).toBe('免費靜態翻譯引擎');
+    expect(out[0].translatedText).toBe('歡迎來到人工智慧手語轉播，請開啟手語放大字幕通。');
+    expect(out[0].engineUsed).toBe('免費精準翻譯引擎');
+    const calledUrl = String(mockFetch.mock.calls[1][0]);
+    expect(calledUrl).toContain('translate.googleapis.com/translate_a/single');
+    expect(calledUrl).toContain('sl=auto');
+    expect(calledUrl).toContain('tl=zh-TW');
   });
 });

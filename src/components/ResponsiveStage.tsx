@@ -72,10 +72,8 @@ interface ResponsiveStageProps {
   onAdjustFontSize: (delta: number) => void;
   onToggleLiveAsr: () => void;
   onStartTabAudioAsr: () => void;
-  onPasteTranscriptText: (rawText: string) => void;
   onOpenTranscript: () => void;
   onSeekTo: (seconds: number) => void;
-  onImportSubtitleFile: (file: File) => Promise<void>;
   onOpenSettings: () => void;
   onBackHome: () => void;
   onSwitchToScreenCapture?: () => void;
@@ -124,10 +122,8 @@ export function ResponsiveStage({
   onAdjustFontSize,
   onToggleLiveAsr,
   onStartTabAudioAsr,
-  onPasteTranscriptText,
   onOpenTranscript,
   onSeekTo,
-  onImportSubtitleFile,
   onOpenSettings,
   onBackHome,
   onSwitchToScreenCapture,
@@ -980,17 +976,15 @@ export function ResponsiveStage({
                     activeSegmentId={activeSegment?.id || null}
                     displayMode={settings.captionStyle.displayMode}
                     title={source.title}
-                    sourceUrl={source.url}
                     sourceLang={settings.translation.sourceLang}
                     isLiveAsrActive={isLiveAsrActive}
                     canCaptureTabAudio={viewport.canScreenCapture}
                     asrFeedback={asrFeedback}
                     onChangeSourceLang={onChangeSourceLang}
+                    onChangeDisplayMode={onChangeDisplayMode}
                     onToggleLiveAsr={onToggleLiveAsr}
                     onStartTabAudioAsr={onStartTabAudioAsr}
-                    onPasteTranscriptText={onPasteTranscriptText}
                     onSeekTo={onSeekTo}
-                    onImportSubtitleFile={onImportSubtitleFile}
                     onOpenSettings={onOpenSettings}
                   />
                 </div>
@@ -1172,7 +1166,6 @@ export function ResponsiveStage({
             engineBadge={engineBadge}
             onChangeSourceLang={onChangeSourceLang}
             onChangeTargetLang={onChangeTargetLang}
-            onChangeDisplayMode={onChangeDisplayMode}
             onAdjustFontSize={onAdjustFontSize}
             onOpenTranscript={onOpenTranscript}
             hideTranscriptButton={layoutMode === 'studio-split' && magnifierVisible}
