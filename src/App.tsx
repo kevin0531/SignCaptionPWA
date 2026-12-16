@@ -135,7 +135,7 @@ export function App() {
 
   // Sync UI theme (Dark / Light) to <html> and mobile browser status bar color
   useEffect(() => {
-    const theme = settings.uiTheme || 'dark';
+    const theme = settings.uiTheme || 'light';
     document.documentElement.dataset.theme = theme;
     const themeMeta = document.querySelector<HTMLMetaElement>(
       'meta[name="theme-color"]'
@@ -1093,7 +1093,7 @@ export function App() {
       {!activeSource ? (
         <SourceSelector
           viewport={viewport}
-          uiTheme={settings.uiTheme || 'dark'}
+          uiTheme={settings.uiTheme || 'light'}
           onToggleUiTheme={() => {
             const nextTheme = settings.uiTheme === 'light' ? 'dark' : 'light';
             void handleUpdateSettings({ ...settings, uiTheme: nextTheme });

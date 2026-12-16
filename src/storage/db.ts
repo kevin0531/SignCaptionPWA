@@ -102,13 +102,22 @@ export async function loadAppSettings(): Promise<AppSettings> {
       ...(record.data.translation || {}),
     },
   };
-  // One-time migration from v1 to v2: default to single Traditional Chinese translation & studio-split
-  if ((record.data.settingsVersion ?? 1) < 2) {
-    merged.settingsVersion = 2;
+  // One-time migration from v1 to v2/v3
+  const savedVersion = record.data.settingsVersion ?? 1;
+  let migrated = false;
+  if (savedVersion < 2) {
     merged.captionStyle.displayMode = 'translated-only';
     merged.translation.targetLang = 'zh-TW';
     merged.preferredDesktopLayout = 'studio-split';
     merged.preferredTabletLayout = 'studio-split';
+    migrated = true;
+  }
+  if (savedVersion < 3) {
+    merged.settingsVersion = 3;
+    merged.uiTheme = 'light';
+    migrated = true;
+  }
+  if (migrated) {
     await db.put('appSettings', { id: SETTINGS_KEY, data: merged });
   }
   return merged;

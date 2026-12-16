@@ -222,8 +222,8 @@ export const DEFAULT_PIP_POSITION: PipPosition = {
 };
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
-  settingsVersion: 2,
-  uiTheme: 'dark',
+  settingsVersion: 3,
+  uiTheme: 'light',
   captionStyle: {
     enabled: true,
     displayMode: 'translated-only',
